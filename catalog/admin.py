@@ -1,17 +1,10 @@
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-    
+
 from .models import Category, Ticket, UserProfile
 
 User = get_user_model()
-
-
-class UserProfileInline(admin.StackedInline):
-    model = UserProfile
-    can_delete = False
-    verbose_name = "Vai trò & Phân quyền"
-    verbose_name_plural = "Vai trò & Phân quyền"
 
 
 admin.site.unregister(User)
@@ -19,7 +12,6 @@ admin.site.unregister(User)
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    inlines = (UserProfileInline,)
     list_display = (
         "username",
         "email",
@@ -32,7 +24,12 @@ class UserAdmin(BaseUserAdmin):
     def get_role(self, obj):
         if hasattr(obj, "profile"):
             return obj.profile.get_role_display()
-        return "Quản lý" if obj.is_superuser else ("Nhân viên hỗ trợ" if obj.is_staff else "Khách")
+
+        return (
+            "Quản lý" if obj.is_superuser
+            else "Nhân viên hỗ trợ" if obj.is_staff
+            else "Khách"
+        )
 
     get_role.short_description = "Vai trò hệ thống"
 

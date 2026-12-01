@@ -24,7 +24,8 @@ urlpatterns = [
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/me/", MeView.as_view(), name="auth-me"),
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
-    # API Dashboard
+    # Trang & API Dashboard
+    path("dashboard/", dashboard_page, name="dashboard-page"),
     path(
         "dashboard/statistics/",
         DashboardStatisticsView.as_view(),
@@ -35,20 +36,11 @@ urlpatterns = [
         DashboardTicketListView.as_view(),
         name="dashboard-tickets",
     ),
-    path("dashboard/", dashboard_page, 
-         name="dashboard-page"),
-    path("dashboard/statistics/", 
-         DashboardStatisticsView.as_view(), 
-         name="dashboard-statistics"),
-    path("dashboard/tickets/", 
-         DashboardTicketListView.as_view(), 
-         name="dashboard-tickets"),
     path(
-         "employees/",
-         AssigneeListView.as_view(),
-         name="employee-list",
-),
+        "employees/",
+        AssigneeListView.as_view(),
+        name="employee-list",
+    ),
     # API Nghiep vu TicketDesk
     path("", include(router.urls)),
-
 ]

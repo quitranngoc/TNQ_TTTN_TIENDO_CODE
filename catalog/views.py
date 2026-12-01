@@ -1,11 +1,13 @@
 from decimal import Decimal
 from django.contrib.auth import login, logout
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, permissions, status, views, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from django.shortcuts import render
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.contrib.auth import get_user_model
 from .models import Category, Ticket, UserProfile
 from django.contrib.auth import get_user_model
@@ -34,6 +36,7 @@ class LoginView(views.APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    @extend_schema(tags=["Auth"], request=LoginSerializer, responses={200: UserSerializer})
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -60,6 +63,7 @@ class LogoutView(views.APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(tags=["Auth"], request=None, responses={200: None})
     def post(self, request):
         # Thu hoi token
         Token.objects.filter(user=request.user).delete()
@@ -81,6 +85,7 @@ class MeView(views.APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    @extend_schema(tags=["Auth"], responses={200: UserSerializer})
     def get(self, request):
         return Response(
             {
@@ -97,6 +102,7 @@ class RegisterView(views.APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    @extend_schema(tags=["Auth"], request=RegisterSerializer, responses={201: UserSerializer})
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -185,6 +191,7 @@ class DashboardStatisticsView(views.APIView):
     """
     permission_classes = [TicketPermission]
 
+    @extend_schema(tags=["Dashboard"], responses={200: dict})
     def get(self, request):
         data = get_ticket_statistics()
 
@@ -200,6 +207,15 @@ class DashboardStatisticsView(views.APIView):
 class DashboardTicketListView(views.APIView):
     permission_classes = [TicketPermission]
 
+    @extend_schema(
+        tags=["Dashboard"],
+        parameters=[
+            OpenApiParameter("processed", bool, description="Lọc đã xử lý (true) / chưa xử lý (false)"),
+            OpenApiParameter("status", str, description="Trạng thái Ticket (OPEN, IN_PROGRESS, PENDING, RESOLVED, CLOSED)"),
+            OpenApiParameter("assignee", str, description="ID nhân viên hoặc 'unassigned'"),
+        ],
+        responses={200: TicketListSerializer(many=True)},
+    )
     def get(self, request):
         processed_param = request.query_params.get("processed")
         ticket_status = request.query_params.get("status")
@@ -258,12 +274,14 @@ class DashboardTicketListView(views.APIView):
             status=status.HTTP_200_OK,
         )
     
+@ensure_csrf_cookie
 def dashboard_page(request):
     return render(request, "catalog/dashboard.html")
 
 class AssigneeListView(views.APIView):
     permission_classes = [permissions.AllowAny]
 
+    @extend_schema(tags=["Employees"], responses={200: AssigneeSerializer(many=True)})
     def get(self, request):
         users = User.objects.filter(
             profile__role__in=[

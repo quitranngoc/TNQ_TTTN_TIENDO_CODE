@@ -29,10 +29,10 @@ class UserSerializer(serializers.ModelSerializer):
             "is_superuser",
         ]
 
-    def get_role(self, obj):
+    def get_role(self, obj) -> str:
         return get_user_role(obj)
 
-    def get_role_display(self, obj):
+    def get_role_display(self, obj) -> str:
         role = get_user_role(obj)
         role_map = dict(UserProfile.ROLE_CHOICES)
         return role_map.get(role, "Khách")

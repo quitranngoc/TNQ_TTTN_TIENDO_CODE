@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TicketDesk | Dashboard</title>
+    <title>TicketDesk | Trung tâm điều hành</title>
 
     <!-- Bootstrap 5 -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -19,6 +19,10 @@
             box-sizing: border-box;
         }
 
+        html {
+            scroll-behavior: smooth;
+        }
+
         body {
             background: #f5f7fb;
             font-family: Arial, sans-serif;
@@ -26,20 +30,22 @@
         }
 
         .sidebar {
-            width: 245px;
-            min-height: 100vh;
+            width: 255px;
+            height: 100vh;
+            overflow-y: auto;
             background: #172b4d;
             color: white;
             position: fixed;
             top: 0;
             left: 0;
-            padding: 25px 18px;
+            padding: 24px 16px;
         }
 
         .brand {
-            font-size: 23px;
+            font-size: 22px;
             font-weight: bold;
-            margin-bottom: 40px;
+            margin-bottom: 28px;
+            padding: 0 8px;
         }
 
         .brand i {
@@ -49,18 +55,23 @@
 
         .sidebar .menu-title {
             color: #91a4c2;
-            font-size: 12px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
             text-transform: uppercase;
-            margin: 25px 10px 12px;
+            margin: 22px 10px 10px;
         }
 
         .sidebar a {
-            display: block;
+            display: flex;
+            align-items: center;
             color: #c8d3e3;
             text-decoration: none;
-            padding: 12px 14px;
+            padding: 10px 13px;
             border-radius: 8px;
-            margin-bottom: 7px;
+            margin-bottom: 5px;
+            font-size: 14px;
+            transition: background 0.15s ease, color 0.15s ease;
         }
 
         .sidebar a:hover,
@@ -70,29 +81,43 @@
         }
 
         .sidebar a i {
-            margin-right: 12px;
+            margin-right: 11px;
+            font-size: 15px;
         }
 
         .main-content {
-            margin-left: 245px;
-            padding: 30px;
+            margin-left: 255px;
+            padding: 28px 30px;
         }
 
         .topbar {
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 30px;
+            gap: 14px;
+            margin-bottom: 24px;
         }
 
         .page-title {
-            font-size: 27px;
+            font-size: 26px;
             font-weight: bold;
         }
 
         .page-subtitle {
             color: #8492a6;
             font-size: 14px;
+        }
+
+        .user-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: white;
+            border: 1px solid #e0e6ef;
+            border-radius: 999px;
+            padding: 5px 12px;
+            font-size: 13px;
         }
 
         .stat-card {
@@ -137,13 +162,13 @@
         .stat-label {
             color: #8492a6;
             font-size: 14px;
-            margin-top: 18px;
+            margin-top: 16px;
         }
 
         .stat-number {
-            font-size: 27px;
+            font-size: 26px;
             font-weight: bold;
-            margin-top: 5px;
+            margin-top: 4px;
         }
 
         .content-card {
@@ -164,7 +189,7 @@
         .section-description {
             color: #8492a6;
             font-size: 13px;
-            margin-bottom: 20px;
+            margin-bottom: 18px;
         }
 
         .chart-container {
@@ -178,21 +203,23 @@
             font-size: 12px;
             font-weight: 600;
             text-transform: uppercase;
-            padding: 14px;
+            padding: 13px 12px;
             white-space: nowrap;
         }
 
         .table tbody td {
-            padding: 15px 14px;
+            padding: 13px 12px;
             vertical-align: middle;
             font-size: 13px;
         }
 
         .status-badge {
-            padding: 6px 10px;
+            padding: 5px 10px;
             border-radius: 20px;
             font-size: 11px;
             font-weight: bold;
+            display: inline-block;
+            white-space: nowrap;
         }
 
         .status-OPEN {
@@ -224,7 +251,7 @@
             border: 1px solid #e0e6ef;
             background: white;
             color: #64748b;
-            padding: 8px 14px;
+            padding: 6px 13px;
             border-radius: 7px;
             font-size: 13px;
         }
@@ -233,6 +260,25 @@
             background: #2878e5;
             color: white;
             border-color: #2878e5;
+        }
+
+        .quick-link-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 14px;
+            border: 1px solid #e6ecf5;
+            border-radius: 10px;
+            text-decoration: none;
+            color: #263445;
+            background: #fbfcff;
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .quick-link-card:hover {
+            border-color: #2878e5;
+            background: #f0f6ff;
+            color: #1d4ed8;
         }
 
         .table-responsive {
@@ -264,47 +310,107 @@
         <i class="bi bi-headset"></i> TicketDesk
     </div>
 
-    <div class="menu-title">Menu chính</div>
+    <div class="menu-title">Điều hành</div>
 
-    <a href="#" class="active">
+    <a href="#top-section" class="nav-jump active" onclick="setActiveNav(this)">
         <i class="bi bi-grid"></i> Tổng quan
     </a>
 
-    <a href="#ticket-section">
-        <i class="bi bi-ticket-perforated"></i> Quản lý Ticket
-    </a>
-
-    <a href="#statistics-section">
+    <a href="#statistics-section" class="nav-jump" onclick="setActiveNav(this)">
         <i class="bi bi-bar-chart"></i> Thống kê
     </a>
 
-    <div class="menu-title">Hệ thống</div>
+    <a href="#ticket-section" class="nav-jump" onclick="setActiveNav(this)">
+        <i class="bi bi-ticket-perforated"></i> Quản lý Ticket
+    </a>
 
-    <a href="/admin/">
-        <i class="bi bi-gear"></i> Quản trị hệ thống
+    <a href="#category-section" class="nav-jump" onclick="setActiveNav(this)">
+        <i class="bi bi-folder2-open"></i> Danh mục sự cố
+    </a>
+
+    <div class="menu-title">Quản trị Django Admin</div>
+
+    <a href="/admin/" target="_blank">
+        <i class="bi bi-gear"></i> Trang Admin
+    </a>
+
+    <a href="/admin/catalog/ticket/" target="_blank">
+        <i class="bi bi-card-checklist"></i> Admin Ticket
+    </a>
+
+    <a href="/admin/catalog/category/" target="_blank">
+        <i class="bi bi-tags"></i> Admin Danh mục
+    </a>
+
+    <a href="/admin/auth/user/" target="_blank">
+        <i class="bi bi-people"></i> Admin Người dùng
+    </a>
+
+    <div class="menu-title">Cổng API (REST / Swagger)</div>
+
+    <a href="/docs" target="_blank">
+        <i class="bi bi-file-earmark-code"></i> API Docs (Swagger)
+    </a>
+
+    <a href="/api/v1/" target="_blank">
+        <i class="bi bi-braces"></i> API Root (DRF)
+    </a>
+
+    <a href="/api/v1/tickets/" target="_blank">
+        <i class="bi bi-plug"></i> API Tickets
+    </a>
+
+    <a href="/api/v1/categories/" target="_blank">
+        <i class="bi bi-collection"></i> API Categories
+    </a>
+
+    <a href="/api/v1/employees/" target="_blank">
+        <i class="bi bi-person-badge"></i> API Nhân viên
+    </a>
+
+    <a href="/api/v1/dashboard/statistics/" target="_blank">
+        <i class="bi bi-graph-up"></i> API Thống kê
     </a>
 </div>
 
 
 <!-- MAIN CONTENT -->
-<div class="main-content">
+<div class="main-content" id="top-section">
 
     <!-- HEADER -->
     <div class="topbar">
         <div>
-            <div class="page-title">Dashboard</div>
+            <div class="page-title">TicketDesk Dashboard</div>
             <div class="page-subtitle">
-                Tổng quan hoạt động hệ thống IT Service Desk
+                Trung tâm quản lý phiếu yêu cầu hỗ trợ, danh mục, phân công và cổng API
             </div>
         </div>
 
-        <div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div id="authArea" class="d-flex align-items-center gap-2">
+                <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#loginModal">
+                    <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
+                </button>
+                <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#registerModal">
+                    <i class="bi bi-person-plus"></i> Đăng ký
+                </button>
+            </div>
+
+            <button class="btn btn-success btn-sm" onclick="openCreateTicketModal()">
+                <i class="bi bi-plus-circle"></i> Tạo Ticket
+            </button>
+
             <button class="btn btn-primary btn-sm" onclick="initDashboard()">
                 <i class="bi bi-arrow-clockwise"></i> Làm mới
             </button>
         </div>
     </div>
 
+    <!-- ALERT BANNER -->
+    <div id="globalAlert" class="alert d-none alert-dismissible fade show mb-3" role="alert">
+        <span id="globalAlertText"></span>
+        <button type="button" class="btn-close" onclick="hideGlobalAlert()"></button>
+    </div>
 
     <!-- STATISTICS CARDS -->
     <div class="row g-3 mb-4">
@@ -395,7 +501,7 @@
 
 
     <!-- TICKET TABLE -->
-    <div class="content-card" id="ticket-section">
+    <div class="content-card mb-4" id="ticket-section">
 
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-3">
 
@@ -403,20 +509,31 @@
                 <div class="section-title">Danh sách Ticket</div>
 
                 <div class="section-description mb-0">
-                    Theo dõi các yêu cầu hỗ trợ trong hệ thống
+                    Theo dõi, lọc, đổi trạng thái và phân công các yêu cầu hỗ trợ trong hệ thống
                 </div>
             </div>
 
-            <div class="d-flex gap-2 flex-wrap">
+            <div class="d-flex gap-2 flex-wrap align-items-center">
+                <select id="statusFilter"
+                        class="form-select form-select-sm"
+                        style="width: 160px;"
+                        onchange="loadTickets(currentTicketFilter)">
+                    <option value="">Tất cả trạng thái</option>
+                    <option value="OPEN">Mở</option>
+                    <option value="IN_PROGRESS">Đang xử lý</option>
+                    <option value="PENDING">Chờ phản hồi</option>
+                    <option value="RESOLVED">Đã giải quyết</option>
+                    <option value="CLOSED">Đã đóng</option>
+                </select>
+
                 <select id="assigneeFilter"
                         class="form-select form-select-sm"
-                        style="width: 200px;"
+                        style="width: 195px;"
                         onchange="filterByAssignee()">
-
                     <option value="">Tất cả người phụ trách</option>
                     <option value="unassigned">Chưa phân công</option>
-
                 </select>
+
                 <button class="filter-btn active"
                         onclick="filterTickets('all', this)">
                     Tất cả
@@ -431,7 +548,6 @@
                         onclick="filterTickets('unprocessed', this)">
                     Chưa xử lý
                 </button>
-
             </div>
 
         </div>
@@ -451,12 +567,13 @@
                         <th>Trạng thái</th>
                         <th>Người phụ trách</th>
                         <th>Chi phí</th>
+                        <th>Thao tác</th>
                     </tr>
                 </thead>
 
                 <tbody id="ticketTableBody">
                     <tr>
-                        <td colspan="8" class="text-center text-muted">
+                        <td colspan="9" class="text-center text-muted py-4">
                             Đang tải dữ liệu...
                         </td>
                     </tr>
@@ -472,94 +589,556 @@
 
     </div>
 
+
+    <!-- CATEGORY SECTION -->
+    <div class="content-card mb-4" id="category-section">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <div>
+                <div class="section-title">Danh mục sự cố</div>
+                <div class="section-description mb-0">
+                    Danh sách các phân loại sự cố đang áp dụng trên hệ thống
+                </div>
+            </div>
+
+            <button id="addCategoryBtn" class="btn btn-outline-primary btn-sm" onclick="openCreateCategoryModal()">
+                <i class="bi bi-plus-lg"></i> Thêm danh mục
+            </button>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Tên danh mục</th>
+                        <th>Mô tả</th>
+                        <th>Trạng thái</th>
+                    </tr>
+                </thead>
+                <tbody id="categoryTableBody">
+                    <tr>
+                        <td colspan="4" class="text-center text-muted py-3">
+                            Đang tải danh mục...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+
+    <!-- QUICK ACCESS HUB -->
+    <div class="content-card">
+        <div class="section-title">Truy cập nhanh các phân hệ</div>
+        <div class="section-description">
+            Đi thẳng đến các trang quản trị và endpoint API trên cùng máy chủ hiện tại
+        </div>
+
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/docs" target="_blank">
+                    <i class="bi bi-file-earmark-code fs-4 text-primary"></i>
+                    <div>
+                        <div class="fw-semibold">API Docs (Swagger)</div>
+                        <div class="small text-muted">/docs</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/admin/" target="_blank">
+                    <i class="bi bi-shield-lock fs-4 text-dark"></i>
+                    <div>
+                        <div class="fw-semibold">Django Admin</div>
+                        <div class="small text-muted">/admin/</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/api/v1/tickets/" target="_blank">
+                    <i class="bi bi-ticket-perforated fs-4 text-success"></i>
+                    <div>
+                        <div class="fw-semibold">API Tickets</div>
+                        <div class="small text-muted">/api/v1/tickets/</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/api/v1/categories/" target="_blank">
+                    <i class="bi bi-folder2 fs-4 text-warning"></i>
+                    <div>
+                        <div class="fw-semibold">API Categories</div>
+                        <div class="small text-muted">/api/v1/categories/</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/api/v1/employees/" target="_blank">
+                    <i class="bi bi-people fs-4 text-info"></i>
+                    <div>
+                        <div class="fw-semibold">API Nhân viên</div>
+                        <div class="small text-muted">/api/v1/employees/</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/api/v1/dashboard/statistics/" target="_blank">
+                    <i class="bi bi-bar-chart-line fs-4 text-danger"></i>
+                    <div>
+                        <div class="fw-semibold">API Thống kê</div>
+                        <div class="small text-muted">/api/v1/dashboard/statistics/</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <a class="quick-link-card" href="/api-auth/login/" target="_blank">
+                    <i class="bi bi-key fs-4 text-secondary"></i>
+                    <div>
+                        <div class="fw-semibold">DRF Auth Login</div>
+                        <div class="small text-muted">/api-auth/login/</div>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 
+<!-- MODAL: DANG NHAP -->
+<div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-box-arrow-in-right me-1"></i> Đăng nhập TicketDesk</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="loginForm" onsubmit="submitLogin(event)">
+                <div class="modal-body">
+                    <div id="loginError" class="alert alert-danger d-none py-2 small"></div>
+                    <div class="mb-3">
+                        <label class="form-label">Tên đăng nhập</label>
+                        <input type="text" class="form-control" id="loginUsername" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Mật khẩu</label>
+                        <input type="password" class="form-control" id="loginPassword" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Đóng</button>
+                    <button type="submit" class="btn btn-primary">Đăng nhập</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<!-- MODAL: DANG KY -->
+<div class="modal fade" id="registerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-person-plus me-1"></i> Đăng ký tài khoản mới</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="registerForm" onsubmit="submitRegister(event)">
+                <div class="modal-body">
+                    <div id="registerError" class="alert alert-danger d-none py-2 small"></div>
+                    <div class="mb-3">
+                        <label class="form-label">Tên đăng nhập</label>
+                        <input type="text" class="form-control" id="registerUsername" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Email</label>
+                        <input type="email" class="form-control" id="registerEmail">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Mật khẩu (tối thiểu 6 ký tự)</label>
+                        <input type="password" class="form-control" id="registerPassword" minlength="6" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Đóng</button>
+                    <button type="submit" class="btn btn-primary">Đăng ký</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<!-- MODAL: TAO TICKET -->
+<div class="modal fade" id="createTicketModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-plus-circle me-1"></i> Tạo Ticket sự cố mới</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createTicketForm" onsubmit="submitCreateTicket(event)">
+                <div class="modal-body">
+                    <div id="ticketFormError" class="alert alert-danger d-none py-2 small"></div>
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label">Tiêu đề sự cố *</label>
+                            <input type="text" class="form-control" id="ticketTitle" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Danh mục</label>
+                            <select class="form-select" id="ticketCategory">
+                                <option value="">-- Chọn danh mục --</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Phòng ban / Đơn vị</label>
+                            <input type="text" class="form-control" id="ticketDepartment" placeholder="VD: Phòng Kế toán">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Độ ưu tiên</label>
+                            <select class="form-select" id="ticketPriority">
+                                <option value="LOW">Thấp</option>
+                                <option value="MEDIUM" selected>Trung bình</option>
+                                <option value="HIGH">Cao</option>
+                                <option value="URGENT">Khẩn cấp</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">SLA (giờ)</label>
+                            <input type="number" class="form-control" id="ticketSla" min="1" placeholder="VD: 4">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Chi phí dự kiến (VNĐ)</label>
+                            <input type="number" class="form-control" id="ticketCost" min="0" value="0">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Mô tả chi tiết</label>
+                            <textarea class="form-control" id="ticketDescription" rows="3"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-success">Lưu Ticket</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<!-- MODAL: THEM DANH MUC -->
+<div class="modal fade" id="createCategoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-folder-plus me-1"></i> Thêm danh mục sự cố</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createCategoryForm" onsubmit="submitCreateCategory(event)">
+                <div class="modal-body">
+                    <div id="categoryFormError" class="alert alert-danger d-none py-2 small"></div>
+                    <div class="mb-3">
+                        <label class="form-label">Tên danh mục *</label>
+                        <input type="text" class="form-control" id="categoryName" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Mô tả</label>
+                        <textarea class="form-control" id="categoryDescription" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-primary">Thêm danh mục</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<!-- Bootstrap 5 JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
 <script>
-    const API = "/api/v1/dashboard";
+const API = "/api/v1/dashboard";
 const EMPLOYEE_API = "/api/v1/employees/";
+const CATEGORIES_API = "/api/v1/categories/";
+const AUTH_API = "/api/v1/auth";
 
 let statusChart = null;
 let assigneeChart = null;
 
 let employees = [];
+let categories = [];
+let currentUser = null;
 let currentTicketFilter = "all";
 
+const STATUS_OPTIONS = [
+    { value: "OPEN", label: "Mở" },
+    { value: "IN_PROGRESS", label: "Đang xử lý" },
+    { value: "PENDING", label: "Chờ phản hồi" },
+    { value: "RESOLVED", label: "Đã giải quyết" },
+    { value: "CLOSED", label: "Đã đóng" }
+];
 
-    // FORMAT TIEN
-    function formatCurrency(value) {
-        const number = Number(value || 0);
+function setActiveNav(el) {
+    document.querySelectorAll(".sidebar a.nav-jump").forEach(a => a.classList.remove("active"));
+    el.classList.add("active");
+}
 
-        return number.toLocaleString("vi-VN") + " đ";
+function showGlobalAlert(message, type = "success") {
+    const box = document.getElementById("globalAlert");
+    const text = document.getElementById("globalAlertText");
+    box.className = `alert alert-${type} alert-dismissible fade show mb-3`;
+    text.textContent = message;
+}
+
+function hideGlobalAlert() {
+    document.getElementById("globalAlert").classList.add("d-none");
+}
+
+function formatCurrency(value) {
+    const number = Number(value || 0);
+    return number.toLocaleString("vi-VN") + " đ";
+}
+
+function getStatusName(status) {
+    const found = STATUS_OPTIONS.find(item => item.value === status);
+    return found ? found.label : (status || "Không xác định");
+}
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, function(char) {
+        return {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        }[char];
+    });
+}
+
+function getCookie(name) {
+    const cookies = document.cookie.split(";");
+    for (let cookie of cookies) {
+        cookie = cookie.trim();
+        if (cookie.startsWith(name + "=")) {
+            return decodeURIComponent(cookie.substring(name.length + 1));
+        }
+    }
+    return null;
+}
+
+function extractErrorMessage(result, fallback = "Có lỗi xảy ra.") {
+    if (!result) return fallback;
+    if (typeof result === "string") return result;
+
+    const source = result.errors || result;
+    if (typeof source === "string") return source;
+    if (source.detail) return source.detail;
+    if (source.non_field_errors && Array.isArray(source.non_field_errors)) {
+        return source.non_field_errors[0];
     }
 
+    for (const key of Object.keys(source)) {
+        const val = source[key];
+        if (Array.isArray(val) && val.length > 0) {
+            return `${key}: ${val[0]}`;
+        }
+        if (typeof val === "string") {
+            return val;
+        }
+    }
+    return fallback;
+}
 
-    // CHUYEN DOI TEN TRANG THAI
-    function getStatusName(status) {
-        const names = {
-            OPEN: "Mở",
-            IN_PROGRESS: "Đang xử lý",
-            PENDING: "Chờ xử lý",
-            RESOLVED: "Đã giải quyết",
-            CLOSED: "Đã đóng"
-        };
+function isStaffOrManager() {
+    if (!currentUser) return false;
+    return ["staff", "manager"].includes(currentUser.role) || currentUser.is_staff || currentUser.is_superuser;
+}
 
-        return names[status] || status || "Không xác định";
+function isManager() {
+    if (!currentUser) return false;
+    return currentUser.role === "manager" || currentUser.is_superuser;
+}
+
+async function fetchAPI(url) {
+    const response = await fetch(url, {
+        method: "GET",
+        credentials: "same-origin"
+    });
+
+    if (!response.ok) {
+        throw new Error("API trả về HTTP " + response.status);
     }
 
+    return await response.json();
+}
 
-    // HIEN THI THONG BAO LOI TRONG BANG
-    function showTableMessage(message) {
-        document.getElementById("ticketTableBody").innerHTML = `
-            <tr>
-                <td colspan="8" class="text-center text-danger py-4">
-                    ${escapeHTML(message)}
-                </td>
-            </tr>
-        `;
-    }
+function showTableMessage(message) {
+    document.getElementById("ticketTableBody").innerHTML = `
+        <tr>
+            <td colspan="9" class="text-center text-danger py-4">
+                ${escapeHTML(message)}
+            </td>
+        </tr>
+    `;
+}
 
-
-    // ESCAPE HTML
-    function escapeHTML(value) {
-        return String(value ?? "").replace(/[&<>"']/g, function(char) {
-            return {
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#039;"
-            }[char];
-        });
-    }
-
-
-    // GOI API
-    async function fetchAPI(url) {
-        const response = await fetch(url, {
+// =====================================================
+// XAC THUC NGUOI DUNG
+// =====================================================
+async function loadCurrentUser() {
+    try {
+        const response = await fetch(`${AUTH_API}/me/`, {
             method: "GET",
             credentials: "same-origin"
         });
 
-        if (!response.ok) {
-            throw new Error("API trả về HTTP " + response.status);
+        if (response.ok) {
+            const result = await response.json();
+            currentUser = result.user || null;
+        } else {
+            currentUser = null;
         }
-
-        return await response.json();
+    } catch {
+        currentUser = null;
     }
 
-    // LOAD DANH SACH NHAN VIEN
+    renderAuthArea();
+}
+
+function renderAuthArea() {
+    const authArea = document.getElementById("authArea");
+    const addCategoryBtn = document.getElementById("addCategoryBtn");
+
+    if (currentUser) {
+        authArea.innerHTML = `
+            <span class="user-pill">
+                <i class="bi bi-person-circle text-primary"></i>
+                <strong>${escapeHTML(currentUser.username)}</strong>
+                <span class="badge bg-primary-subtle text-primary">${escapeHTML(currentUser.role_display || currentUser.role)}</span>
+            </span>
+            <button class="btn btn-outline-danger btn-sm" onclick="handleLogout()">
+                <i class="bi bi-box-arrow-right"></i> Đăng xuất
+            </button>
+        `;
+    } else {
+        authArea.innerHTML = `
+            <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#loginModal">
+                <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#registerModal">
+                <i class="bi bi-person-plus"></i> Đăng ký
+            </button>
+        `;
+    }
+
+    if (addCategoryBtn) {
+        addCategoryBtn.classList.toggle("d-none", !isManager());
+    }
+}
+
+async function submitLogin(event) {
+    event.preventDefault();
+    const errorBox = document.getElementById("loginError");
+    errorBox.classList.add("d-none");
+
+    try {
+        const response = await fetch(`${AUTH_API}/login/`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify({
+                username: document.getElementById("loginUsername").value.trim(),
+                password: document.getElementById("loginPassword").value
+            })
+        });
+
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(extractErrorMessage(result, "Đăng nhập thất bại."));
+        }
+
+        bootstrap.Modal.getInstance(document.getElementById("loginModal")).hide();
+        document.getElementById("loginForm").reset();
+        showGlobalAlert(`Đăng nhập thành công (${result.user.username}).`, "success");
+        await initDashboard();
+    } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove("d-none");
+    }
+}
+
+async function submitRegister(event) {
+    event.preventDefault();
+    const errorBox = document.getElementById("registerError");
+    errorBox.classList.add("d-none");
+
+    try {
+        const response = await fetch(`${AUTH_API}/register/`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify({
+                username: document.getElementById("registerUsername").value.trim(),
+                email: document.getElementById("registerEmail").value.trim(),
+                password: document.getElementById("registerPassword").value
+            })
+        });
+
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(extractErrorMessage(result, "Đăng ký thất bại."));
+        }
+
+        bootstrap.Modal.getInstance(document.getElementById("registerModal")).hide();
+        document.getElementById("registerForm").reset();
+        showGlobalAlert("Đăng ký thành công! Bạn có thể đăng nhập ngay.", "success");
+    } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove("d-none");
+    }
+}
+
+async function handleLogout() {
+    try {
+        await fetch(`${AUTH_API}/logout/`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "X-CSRFToken": getCookie("csrftoken")
+            }
+        });
+        currentUser = null;
+        showGlobalAlert("Đã đăng xuất.", "info");
+        await initDashboard();
+    } catch (error) {
+        showGlobalAlert("Lỗi khi đăng xuất: " + error.message, "danger");
+    }
+}
+
+// =====================================================
+// LOAD NHAN VIEN & DANH MUC
+// =====================================================
 async function loadEmployees() {
     try {
         const result = await fetchAPI(EMPLOYEE_API);
-
         if (!result.success) {
-            throw new Error("Khong the tai danh sach nhan vien");
+            throw new Error("Không thể tải danh sách nhân viên");
         }
 
         employees = result.employees || [];
-
         const select = document.getElementById("assigneeFilter");
+        const previousVal = select.value;
 
         select.innerHTML = `
             <option value="">Tất cả người phụ trách</option>
@@ -569,44 +1148,188 @@ async function loadEmployees() {
         employees.forEach(employee => {
             const option = document.createElement("option");
             option.value = employee.id;
-
-            const fullName =
-                `${employee.first_name || ""} ${employee.last_name || ""}`.trim();
-
+            const fullName = `${employee.first_name || ""} ${employee.last_name || ""}`.trim();
             option.textContent = fullName
                 ? `${fullName} (${employee.username})`
                 : employee.username;
-
             select.appendChild(option);
         });
 
+        select.value = previousVal;
     } catch (error) {
-        console.error("Loi tai nhan vien:", error);
+        console.error("Lỗi tải nhân viên:", error);
     }
 }
 
-// LAY CSRF TOKEN
-function getCookie(name) {
-    const cookies = document.cookie.split(";");
+async function loadCategories() {
+    try {
+        let allCategories = [];
+        let nextUrl = CATEGORIES_API;
 
-    for (let cookie of cookies) {
-        cookie = cookie.trim();
-
-        if (cookie.startsWith(name + "=")) {
-            return decodeURIComponent(cookie.substring(name.length + 1));
+        while (nextUrl) {
+            const data = await fetchAPI(nextUrl);
+            if (Array.isArray(data)) {
+                allCategories = data;
+                nextUrl = null;
+            } else {
+                allCategories = allCategories.concat(data.results || []);
+                if (data.next) {
+                    const parsed = new URL(data.next, window.location.origin);
+                    nextUrl = parsed.pathname + parsed.search;
+                } else {
+                    nextUrl = null;
+                }
+            }
         }
-    }
 
-    return null;
+        categories = allCategories;
+        renderCategoriesTable();
+        populateCategorySelect();
+    } catch (error) {
+        console.error("Lỗi tải danh mục:", error);
+        document.getElementById("categoryTableBody").innerHTML = `
+            <tr><td colspan="4" class="text-center text-danger py-3">${escapeHTML(error.message)}</td></tr>
+        `;
+    }
 }
 
+function renderCategoriesTable() {
+    const tbody = document.getElementById("categoryTableBody");
+    if (categories.length === 0) {
+        tbody.innerHTML = `
+            <tr><td colspan="4" class="text-center text-muted py-3">Chưa có danh mục nào.</td></tr>
+        `;
+        return;
+    }
 
-// PHAN CONG NGUOI XU LY
+    tbody.innerHTML = categories.map(cat => `
+        <tr>
+            <td>#${cat.id}</td>
+            <td><strong>${escapeHTML(cat.name)}</strong></td>
+            <td>${escapeHTML(cat.description || "-")}</td>
+            <td>
+                <span class="badge ${cat.is_active ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary"}">
+                    ${cat.is_active ? "Đang hoạt động" : "Ngừng hoạt động"}
+                </span>
+            </td>
+        </tr>
+    `).join("");
+}
+
+function populateCategorySelect() {
+    const select = document.getElementById("ticketCategory");
+    select.innerHTML = `<option value="">-- Chọn danh mục --</option>`;
+    categories.filter(cat => cat.is_active).forEach(cat => {
+        const option = document.createElement("option");
+        option.value = cat.id;
+        option.textContent = cat.name;
+        select.appendChild(option);
+    });
+}
+
+// =====================================================
+// TAO TICKET & DANH MUC
+// =====================================================
+function openCreateTicketModal() {
+    if (!currentUser) {
+        showGlobalAlert("Vui lòng đăng nhập trước khi tạo Ticket mới.", "warning");
+        new bootstrap.Modal(document.getElementById("loginModal")).show();
+        return;
+    }
+    document.getElementById("ticketFormError").classList.add("d-none");
+    new bootstrap.Modal(document.getElementById("createTicketModal")).show();
+}
+
+async function submitCreateTicket(event) {
+    event.preventDefault();
+    const errorBox = document.getElementById("ticketFormError");
+    errorBox.classList.add("d-none");
+
+    const categoryVal = document.getElementById("ticketCategory").value;
+    const slaVal = document.getElementById("ticketSla").value;
+
+    const payload = {
+        title: document.getElementById("ticketTitle").value.trim(),
+        category: categoryVal ? Number(categoryVal) : null,
+        department: document.getElementById("ticketDepartment").value.trim(),
+        priority: document.getElementById("ticketPriority").value,
+        sla_hours: slaVal ? Number(slaVal) : null,
+        estimated_cost: Number(document.getElementById("ticketCost").value || 0),
+        description: document.getElementById("ticketDescription").value.trim()
+    };
+
+    try {
+        const response = await fetch("/api/v1/tickets/", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(extractErrorMessage(result, "Không thể tạo Ticket."));
+        }
+
+        bootstrap.Modal.getInstance(document.getElementById("createTicketModal")).hide();
+        document.getElementById("createTicketForm").reset();
+        showGlobalAlert("Tạo Ticket mới thành công!", "success");
+        await Promise.all([loadDashboard(), loadTickets(currentTicketFilter)]);
+    } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove("d-none");
+    }
+}
+
+function openCreateCategoryModal() {
+    document.getElementById("categoryFormError").classList.add("d-none");
+    new bootstrap.Modal(document.getElementById("createCategoryModal")).show();
+}
+
+async function submitCreateCategory(event) {
+    event.preventDefault();
+    const errorBox = document.getElementById("categoryFormError");
+    errorBox.classList.add("d-none");
+
+    try {
+        const response = await fetch(CATEGORIES_API, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify({
+                name: document.getElementById("categoryName").value.trim(),
+                description: document.getElementById("categoryDescription").value.trim(),
+                is_active: true
+            })
+        });
+
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(extractErrorMessage(result, "Không thể thêm danh mục."));
+        }
+
+        bootstrap.Modal.getInstance(document.getElementById("createCategoryModal")).hide();
+        document.getElementById("createCategoryForm").reset();
+        showGlobalAlert("Thêm danh mục mới thành công!", "success");
+        await loadCategories();
+    } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove("d-none");
+    }
+}
+
+// =====================================================
+// CAP NHAT & XOA TICKET
+// =====================================================
 async function assignTicket(ticketId, assigneeId) {
-
     const select = document.getElementById(`assignee-${ticketId}`);
     const previousValue = select.dataset.previousValue;
-
     select.disabled = true;
 
     try {
@@ -623,220 +1346,190 @@ async function assignTicket(ticketId, assigneeId) {
         });
 
         const result = await response.json();
-
         if (!response.ok) {
-            throw new Error(
-                result.detail ||
-                result.assignee?.[0] ||
-                "Khong the phan cong Ticket"
-            );
+            throw new Error(extractErrorMessage(result, "Không thể phân công Ticket."));
         }
 
-        alert("Phan cong Ticket thanh cong!");
-
-        await loadDashboard();
-        await loadTickets(currentTicketFilter);
-
+        showGlobalAlert(`Đã cập nhật người phụ trách cho Ticket #${ticketId}.`, "success");
+        await Promise.all([loadDashboard(), loadTickets(currentTicketFilter)]);
     } catch (error) {
-
-        alert("Loi phan cong: " + error.message);
-
+        showGlobalAlert("Lỗi phân công: " + error.message, "danger");
         select.value = previousValue;
-
     } finally {
         select.disabled = false;
     }
 }
 
-    // LOAD THONG KE
-    async function loadDashboard() {
-
-        try {
-
-            const result = await fetchAPI(`${API}/statistics/`);
-
-            if (!result.success) {
-                throw new Error("Không thể tải dữ liệu thống kê");
-            }
-
-            const data = result.statistics;
-
-            const overview = data.overview;
-            const statuses = data.by_status || [];
-            const assignees = data.by_assignee || [];
-
-            const total = Number(overview.total_tickets || 0);
-
-            const processed = statuses
-                .filter(item => ["RESOLVED", "CLOSED"].includes(item.status))
-                .reduce((sum, item) => sum + Number(item.total), 0);
-
-            const unprocessed = total - processed;
-
-            document.getElementById("totalTickets").textContent = total;
-
-            document.getElementById("processedTickets").textContent = processed;
-
-            document.getElementById("unprocessedTickets").textContent = unprocessed;
-
-            document.getElementById("averageCost").textContent =
-                formatCurrency(overview.average_cost);
-
-
-            // CHART TRANG THAI
-            const statusLabels = statuses.map(item =>
-                getStatusName(item.status)
-            );
-
-            const statusValues = statuses.map(item =>
-                Number(item.total)
-            );
-
-            if (statusChart) {
-                statusChart.destroy();
-            }
-
-            statusChart = new Chart(
-                document.getElementById("statusChart"),
-                {
-                    type: "doughnut",
-
-                    data: {
-                        labels: statusLabels,
-
-                        datasets: [{
-                            data: statusValues,
-                            backgroundColor: [
-                                "#f5a623",
-                                "#2878e5",
-                                "#8454df",
-                                "#1eae64",
-                                "#64748b"
-                            ],
-                            borderWidth: 0
-                        }]
-                    },
-
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-
-                        plugins: {
-                            legend: {
-                                position: "bottom"
-                            }
-                        }
-                    }
-                }
-            );
-
-
-            // CHART NHAN VIEN
-            const assigneeLabels = assignees.map(item =>
-                item["assignee__username"] || "Chưa phân công"
-            );
-
-            const assigneeValues = assignees.map(item =>
-                Number(item.total)
-            );
-
-            if (assigneeChart) {
-                assigneeChart.destroy();
-            }
-
-            assigneeChart = new Chart(
-                document.getElementById("assigneeChart"),
-                {
-                    type: "bar",
-
-                    data: {
-                        labels: assigneeLabels,
-
-                        datasets: [{
-                            label: "Số Ticket",
-                            data: assigneeValues,
-                            backgroundColor: "#2878e5",
-                            borderRadius: 6
-                        }]
-                    },
-
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-
-                        scales: {
-                            y: {
-                                beginAtZero: true,
-                                ticks: {
-                                    precision: 0
-                                }
-                            }
-                        },
-
-                        plugins: {
-                            legend: {
-                                display: false
-                            }
-                        }
-                    }
-                }
-            );
-
-        } catch (error) {
-
-            console.error("Lỗi thống kê:", error);
-
-            document.getElementById("totalTickets").textContent = "Lỗi";
-            document.getElementById("processedTickets").textContent = "Lỗi";
-            document.getElementById("unprocessedTickets").textContent = "Lỗi";
-            document.getElementById("averageCost").textContent = "Lỗi";
-
-        }
-
-    }
-
-
-// LOAD DANH SACH TICKET
-async function loadTickets(filter = "all") {
+async function updateTicketStatus(ticketId, newStatus) {
+    const select = document.getElementById(`status-${ticketId}`);
+    const previousValue = select.dataset.previousValue;
+    select.disabled = true;
 
     try {
+        const response = await fetch(`/api/v1/tickets/${ticketId}/`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify({ status: newStatus })
+        });
 
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(extractErrorMessage(result, "Không thể cập nhật trạng thái."));
+        }
+
+        showGlobalAlert(`Đã đổi trạng thái Ticket #${ticketId} sang "${getStatusName(newStatus)}".`, "success");
+        await Promise.all([loadDashboard(), loadTickets(currentTicketFilter)]);
+    } catch (error) {
+        showGlobalAlert("Lỗi cập nhật trạng thái: " + error.message, "danger");
+        select.value = previousValue;
+    } finally {
+        select.disabled = false;
+    }
+}
+
+async function deleteTicket(ticketId) {
+    if (!confirm(`Bạn có chắc muốn xóa Ticket #${ticketId} không?`)) return;
+
+    try {
+        const response = await fetch(`/api/v1/tickets/${ticketId}/`, {
+            method: "DELETE",
+            credentials: "same-origin",
+            headers: {
+                "X-CSRFToken": getCookie("csrftoken")
+            }
+        });
+
+        if (!response.ok) {
+            let result = null;
+            try { result = await response.json(); } catch {}
+            throw new Error(extractErrorMessage(result, "Không có quyền xóa Ticket."));
+        }
+
+        showGlobalAlert(`Đã xóa Ticket #${ticketId}.`, "success");
+        await Promise.all([loadDashboard(), loadTickets(currentTicketFilter)]);
+    } catch (error) {
+        showGlobalAlert("Lỗi xóa Ticket: " + error.message, "danger");
+    }
+}
+
+// =====================================================
+// LOAD THONG KE & BIEU DO
+// =====================================================
+async function loadDashboard() {
+    try {
+        const result = await fetchAPI(`${API}/statistics/`);
+        if (!result.success) {
+            throw new Error("Không thể tải dữ liệu thống kê");
+        }
+
+        const data = result.statistics;
+        const overview = data.overview;
+        const statuses = data.by_status || [];
+        const assignees = data.by_assignee || [];
+
+        const total = Number(overview.total_tickets || 0);
+        const processed = statuses
+            .filter(item => ["RESOLVED", "CLOSED"].includes(item.status))
+            .reduce((sum, item) => sum + Number(item.total), 0);
+        const unprocessed = total - processed;
+
+        document.getElementById("totalTickets").textContent = total;
+        document.getElementById("processedTickets").textContent = processed;
+        document.getElementById("unprocessedTickets").textContent = unprocessed;
+        document.getElementById("averageCost").textContent = formatCurrency(overview.average_cost);
+
+        const statusLabels = statuses.map(item => getStatusName(item.status));
+        const statusValues = statuses.map(item => Number(item.total));
+
+        if (statusChart) statusChart.destroy();
+        statusChart = new Chart(document.getElementById("statusChart"), {
+            type: "doughnut",
+            data: {
+                labels: statusLabels,
+                datasets: [{
+                    data: statusValues,
+                    backgroundColor: ["#f5a623", "#2878e5", "#8454df", "#1eae64", "#64748b"],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: "bottom" } }
+            }
+        });
+
+        const assigneeLabels = assignees.map(item => item["assignee__username"] || "Chưa phân công");
+        const assigneeValues = assignees.map(item => Number(item.total));
+
+        if (assigneeChart) assigneeChart.destroy();
+        assigneeChart = new Chart(document.getElementById("assigneeChart"), {
+            type: "bar",
+            data: {
+                labels: assigneeLabels,
+                datasets: [{
+                    label: "Số Ticket",
+                    data: assigneeValues,
+                    backgroundColor: "#2878e5",
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { beginAtZero: true, ticks: { precision: 0 } }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+    } catch (error) {
+        console.error("Lỗi thống kê:", error);
+        document.getElementById("totalTickets").textContent = "Lỗi";
+        document.getElementById("processedTickets").textContent = "Lỗi";
+        document.getElementById("unprocessedTickets").textContent = "Lỗi";
+        document.getElementById("averageCost").textContent = "Lỗi";
+    }
+}
+
+// =====================================================
+// LOAD DANH SACH TICKET
+// =====================================================
+async function loadTickets(filter = "all") {
+    try {
         const params = new URLSearchParams();
+        if (filter === "processed") params.set("processed", "true");
+        if (filter === "unprocessed") params.set("processed", "false");
 
-        if (filter === "processed") {
-            params.set("processed", "true");
-        }
-
-        if (filter === "unprocessed") {
-            params.set("processed", "false");
-        }
+        const statusVal = document.getElementById("statusFilter").value;
+        if (statusVal) params.set("status", statusVal);
 
         const assignee = document.getElementById("assigneeFilter").value;
-
-        if (assignee) {
-            params.set("assignee", assignee);
-        }
+        if (assignee) params.set("assignee", assignee);
 
         const query = params.toString();
-
         const url = `${API}/tickets/${query ? "?" + query : ""}`;
-
         const result = await fetchAPI(url);
 
         if (!result.success) {
-            throw new Error("Khong the tai danh sach Ticket");
+            throw new Error("Không thể tải danh sách Ticket");
         }
 
         const tickets = result.tickets || [];
         const tbody = document.getElementById("ticketTableBody");
+        const canEdit = isStaffOrManager();
+        const canDelete = isManager();
 
-        document.getElementById("ticketCount").textContent =
-            `Tổng số: ${result.count} Ticket`;
+        document.getElementById("ticketCount").textContent = `Tổng số: ${result.count} Ticket`;
 
         if (tickets.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" class="text-center text-muted py-4">
+                    <td colspan="9" class="text-center text-muted py-4">
                         Không có Ticket nào.
                     </td>
                 </tr>
@@ -845,112 +1538,113 @@ async function loadTickets(filter = "all") {
         }
 
         tbody.innerHTML = tickets.map(ticket => {
-
             const status = ticket.status || "OPEN";
+
+            const statusCell = canEdit
+                ? `
+                    <select
+                        class="form-select form-select-sm"
+                        style="min-width:135px;"
+                        id="status-${ticket.id}"
+                        data-previous-value="${escapeHTML(status)}"
+                        onchange="updateTicketStatus(${ticket.id}, this.value)"
+                    >
+                        ${STATUS_OPTIONS.map(opt => `
+                            <option value="${opt.value}" ${status === opt.value ? "selected" : ""}>
+                                ${opt.label}
+                            </option>
+                        `).join("")}
+                    </select>
+                `
+                : `
+                    <span class="status-badge status-${escapeHTML(status)}">
+                        ${escapeHTML(getStatusName(status))}
+                    </span>
+                `;
+
+            const assigneeCell = canEdit
+                ? `
+                    <select
+                        class="form-select form-select-sm"
+                        style="min-width:170px;"
+                        id="assignee-${ticket.id}"
+                        data-previous-value="${ticket.assignee ?? ''}"
+                        onchange="assignTicket(${ticket.id}, this.value)"
+                    >
+                        <option value="">Chưa phân công</option>
+                        ${employees.map(employee => `
+                            <option
+                                value="${employee.id}"
+                                ${Number(ticket.assignee) === Number(employee.id) ? "selected" : ""}
+                            >
+                                ${escapeHTML(
+                                    employee.first_name || employee.last_name
+                                        ? `${employee.first_name} ${employee.last_name} (${employee.username})`
+                                        : employee.username
+                                )}
+                            </option>
+                        `).join("")}
+                    </select>
+                `
+                : `${escapeHTML(ticket.assignee_name || "Chưa phân công")}`;
+
+            const actionCell = `
+                <div class="d-flex gap-1">
+                    <a href="/api/v1/tickets/${ticket.id}/" target="_blank" class="btn btn-outline-secondary btn-sm" title="Xem JSON API">
+                        <i class="bi bi-eye"></i>
+                    </a>
+                    ${canDelete ? `
+                        <button class="btn btn-outline-danger btn-sm" onclick="deleteTicket(${ticket.id})" title="Xóa Ticket">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    ` : ""}
+                </div>
+            `;
 
             return `
                 <tr>
                     <td>#${ticket.id}</td>
-
-                    <td>
-                        <strong>${escapeHTML(ticket.title)}</strong>
-                    </td>
-
-                    <td>
-                        ${escapeHTML(ticket.category_name || "Chưa phân loại")}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(ticket.department || "-")}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(ticket.priority || "-")}
-                    </td>
-
-                    <td>
-                        <span class="status-badge status-${escapeHTML(status)}">
-                            ${escapeHTML(getStatusName(status))}
-                        </span>
-                    </td>
-
-                    <td>
-                        <select
-                            class="form-select form-select-sm"
-                            style="min-width:170px;"
-                            id="assignee-${ticket.id}"
-                            data-previous-value="${ticket.assignee ?? ''}"
-                            onchange="assignTicket(${ticket.id}, this.value)"
-                        >
-                            <option value="">Chưa phân công</option>
-
-                            ${employees.map(employee => `
-                                <option
-                                    value="${employee.id}"
-                                    ${Number(ticket.assignee) === Number(employee.id) ? "selected" : ""}
-                                >
-                                    ${escapeHTML(
-                                        employee.first_name || employee.last_name
-                                            ? `${employee.first_name} ${employee.last_name} (${employee.username})`
-                                            : employee.username
-                                    )}
-                                </option>
-                            `).join("")}
-                        </select>
-                    </td>
-
-                    <td>
-                        ${formatCurrency(ticket.estimated_cost)}
-                    </td>
+                    <td><strong>${escapeHTML(ticket.title)}</strong></td>
+                    <td>${escapeHTML(ticket.category_name || "Chưa phân loại")}</td>
+                    <td>${escapeHTML(ticket.department || "-")}</td>
+                    <td>${escapeHTML(ticket.priority || "-")}</td>
+                    <td>${statusCell}</td>
+                    <td>${assigneeCell}</td>
+                    <td>${formatCurrency(ticket.estimated_cost)}</td>
+                    <td>${actionCell}</td>
                 </tr>
             `;
-
         }).join("");
-
     } catch (error) {
-
-        console.error("Loi danh sach Ticket:", error);
+        console.error("Lỗi danh sách Ticket:", error);
         showTableMessage(error.message);
-
     }
 }
 
-// LOC THEO NGUOI PHU TRACH
 function filterByAssignee() {
     loadTickets(currentTicketFilter);
 }
 
-    // LOC TICKET
 function filterTickets(filter, button) {
-
     currentTicketFilter = filter;
-
-    document.querySelectorAll(".filter-btn").forEach(btn => {
-        btn.classList.remove("active");
-    });
-
+    document.querySelectorAll(".filter-btn").forEach(btn => btn.classList.remove("active"));
     button.classList.add("active");
-
     loadTickets(filter);
 }
 
-
-    // KHOI DONG DASHBOARD
 async function initDashboard() {
-
-    await loadEmployees();
-
+    await loadCurrentUser();
+    await Promise.all([
+        loadEmployees(),
+        loadCategories()
+    ]);
     await Promise.all([
         loadDashboard(),
-        loadTickets("all")
+        loadTickets(currentTicketFilter)
     ]);
-
 }
 
-
-    // CHAY KHI TRANG DUOC TAI
-    document.addEventListener("DOMContentLoaded", initDashboard);
-
+document.addEventListener("DOMContentLoaded", initDashboard);
 </script>
 
 </body>
