@@ -1,21 +1,19 @@
-from decimal import Decimal
 from django.contrib.auth import login, logout
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, permissions, status, views, viewsets
 from rest_framework.authtoken.models import Token
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.contrib.auth import get_user_model
 from .models import Category, Ticket, UserProfile
-from django.contrib.auth import get_user_model
-from .serializers import AssigneeSerializer
-from .models import Category, Ticket
-from .permissions import CategoryPermission, TicketPermission
+from .permissions import CategoryPermission, IsSupportStaffUser, TicketPermission
 
 from .serializers import (
+    AssigneeSerializer,
     CategorySerializer,
     LoginSerializer,
     RegisterSerializer,
@@ -24,6 +22,9 @@ from .serializers import (
     UserSerializer,
 )
 from .services import (
+    InvalidAssigneeError,
+    TicketClosedError,
+    assign_ticket,
     create_ticket,
     get_ticket_statistics,
     get_ticket_list,
@@ -121,7 +122,7 @@ class RegisterView(views.APIView):
 
 
 class TicketViewSet(viewsets.ModelViewSet):
-    queryset = Ticket.objects.all()
+    queryset = Ticket.objects.select_related("category", "created_by", "assignee")
     serializer_class = TicketSerializer
     permission_classes = [TicketPermission]
 
@@ -170,6 +171,35 @@ class TicketViewSet(viewsets.ModelViewSet):
 
         except ValueError as e:
             raise ValidationError({"estimated_cost": str(e)})
+
+    @extend_schema(
+        request={"application/json": {"type": "object", "properties": {"assignee_id": {"type": "integer", "nullable": True}}}},
+        responses={200: TicketSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="assign",
+        permission_classes=[IsSupportStaffUser],
+    )
+    def assign(self, request, pk=None):
+        ticket = self.get_object()
+        assignee_id = request.data.get("assignee_id")
+
+        if assignee_id is None:
+            assignee = None
+        else:
+            assignee = get_object_or_404(User, pk=assignee_id, is_active=True)
+
+        try:
+            updated = assign_ticket(ticket.pk, assignee)
+        except (TicketClosedError, InvalidAssigneeError) as exc:
+            raise ValidationError({"assignee": str(exc)})
+
+        return Response(
+            TicketSerializer(updated, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class CategoryViewSet(viewsets.ModelViewSet):

@@ -2,25 +2,12 @@ from rest_framework import permissions
 from .models import UserProfile, get_user_role
 
 
-class IsGuestUser(permissions.BasePermission):
-    def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated)
-
-
 class IsSupportStaffUser(permissions.BasePermission):
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
         role = get_user_role(request.user)
         return role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER] or request.user.is_staff or request.user.is_superuser
-
-
-class IsManagerUser(permissions.BasePermission):
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        role = get_user_role(request.user)
-        return role == UserProfile.ROLE_MANAGER or request.user.is_superuser
 
 
 class TicketPermission(permissions.BasePermission):

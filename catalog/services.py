@@ -1,7 +1,15 @@
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Count, Sum, Avg
-from .models import Ticket
+from .models import Ticket, UserProfile, get_user_role
+
+
+class TicketClosedError(ValueError):
+    """Loi khi thao tac phan cong tren Ticket da dong."""
+
+
+class InvalidAssigneeError(ValueError):
+    """Loi khi phan cong Ticket cho nguoi khong phai nhan vien ho tro / quan ly."""
 
 
 @transaction.atomic
@@ -35,6 +43,36 @@ def create_ticket(
     )
 
     return ticket
+
+
+@transaction.atomic
+def assign_ticket(ticket_id, assignee):
+    """
+    Phan cong nhan vien ho tro / quan ly xu ly Ticket.
+    - Khong cho phep phan cong neu Ticket da o trang thai CLOSED.
+    - Nguoi duoc phan cong (neu khong phai None) phai co vai tro staff hoac manager.
+    - Neu Ticket dang OPEN va co nguoi xu ly moi -> tu dong chuyen sang IN_PROGRESS.
+    """
+    ticket = Ticket.objects.select_for_update().get(pk=ticket_id)
+
+    if ticket.status == Ticket.STATUS_CLOSED:
+        raise TicketClosedError("Khong the phan cong Ticket da dong.")
+
+    if assignee is not None:
+        assignee_role = get_user_role(assignee)
+        if assignee_role not in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER]:
+            raise InvalidAssigneeError(
+                "Nguoi duoc phan cong phai la nhan vien ho tro hoac quan ly."
+            )
+
+    ticket.assignee = assignee
+    if assignee is not None and ticket.status == Ticket.STATUS_OPEN:
+        ticket.status = Ticket.STATUS_IN_PROGRESS
+
+    ticket.save(update_fields=["assignee", "status", "updated_at"])
+    return ticket
+
+
 def get_ticket_statistics():
 
     # 1. Thong ke tong quan bang aggregate()

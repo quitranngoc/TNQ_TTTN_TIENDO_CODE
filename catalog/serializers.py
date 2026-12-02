@@ -59,31 +59,19 @@ class LoginSerializer(serializers.Serializer):
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=6)
-    role = serializers.ChoiceField(
-        choices=UserProfile.ROLE_CHOICES,
-        default=UserProfile.ROLE_GUEST,
-        required=False,
-    )
 
     class Meta:
         model = User
-        fields = ["id", "username", "password", "email", "role"]
+        fields = ["id", "username", "password", "email"]
 
     def create(self, validated_data):
-        role = validated_data.pop("role", UserProfile.ROLE_GUEST)
         password = validated_data.pop("password")
         user = User.objects.create_user(password=password, **validated_data)
 
-        if role == UserProfile.ROLE_STAFF:
-            user.is_staff = True
-            user.save(update_fields=["is_staff"])
-        elif role == UserProfile.ROLE_MANAGER:
-            user.is_staff = True
-            user.save(update_fields=["is_staff"])
-
         profile, _ = UserProfile.objects.get_or_create(user=user)
-        profile.role = role
-        profile.save()
+        profile.role = UserProfile.ROLE_GUEST
+        profile.save(update_fields=["role"])
+        user.profile = profile
         return user
 
 

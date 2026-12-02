@@ -1,0 +1,14 @@
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings_test"
+python_files = ["test_*.py"]
+addopts = "-q --reuse-db"
+
+[tool.coverage.run]
+source = ["catalog"]
+omit = [
+    "catalog/migrations/*",
+    "catalog/tests/*",
+]
+
+[tool.coverage.report]
+show_missing = true
