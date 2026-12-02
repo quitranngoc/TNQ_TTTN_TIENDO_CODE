@@ -383,6 +383,7 @@
             <div class="page-title">TicketDesk Dashboard</div>
             <div class="page-subtitle">
                 Trung tâm quản lý phiếu yêu cầu hỗ trợ, danh mục, phân công và cổng API
+                <span id="statsCacheBadge" class="badge bg-light text-secondary border ms-2">Thống kê: --</span>
             </div>
         </div>
 
@@ -395,6 +396,10 @@
                     <i class="bi bi-person-plus"></i> Đăng ký
                 </button>
             </div>
+
+            <button class="btn btn-outline-success btn-sm" id="exportExcelBtn" onclick="exportTicketsExcel()">
+                <i class="bi bi-file-earmark-excel"></i> Xuất Excel
+            </button>
 
             <button class="btn btn-success btn-sm" onclick="openCreateTicketModal()">
                 <i class="bi bi-plus-circle"></i> Tạo Ticket
@@ -1417,6 +1422,54 @@ async function deleteTicket(ticketId) {
 }
 
 // =====================================================
+// XUAT BAO CAO EXCEL CHAY NEN (CELERY)
+// =====================================================
+async function exportTicketsExcel() {
+    if (!currentUser) {
+        showGlobalAlert("Vui lòng đăng nhập để xuất báo cáo Excel.", "warning");
+        new bootstrap.Modal(document.getElementById("loginModal")).show();
+        return;
+    }
+
+    const btn = document.getElementById("exportExcelBtn");
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Đang xuất...`;
+
+    try {
+        const startRes = await fetch("/api/v1/exports/tickets/", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "X-CSRFToken": getCookie("csrftoken") }
+        });
+        const startData = await startRes.json();
+        if (!startRes.ok) {
+            throw new Error(extractErrorMessage(startData, "Không thể tạo tác vụ xuất Excel."));
+        }
+
+        let job = startData.job;
+        let attempts = 0;
+        while ((job.status === "PENDING" || job.status === "PROCESSING") && attempts < 20) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            const pollRes = await fetchAPI(`/api/v1/exports/${job.id}/`);
+            job = pollRes.job;
+            attempts++;
+        }
+
+        if (job.status === "COMPLETED" && job.download_url) {
+            showGlobalAlert(`Báo cáo Excel #${job.id} đã sẵn sàng, đang tải xuống...`, "success");
+            window.location.href = job.download_url;
+        } else {
+            throw new Error(job.error_message || `Tác vụ đang ở trạng thái ${job.status}.`);
+        }
+    } catch (error) {
+        showGlobalAlert("Lỗi xuất Excel: " + error.message, "danger");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="bi bi-file-earmark-excel"></i> Xuất Excel`;
+    }
+}
+
+// =====================================================
 // LOAD THONG KE & BIEU DO
 // =====================================================
 async function loadDashboard() {
@@ -1441,6 +1494,16 @@ async function loadDashboard() {
         document.getElementById("processedTickets").textContent = processed;
         document.getElementById("unprocessedTickets").textContent = unprocessed;
         document.getElementById("averageCost").textContent = formatCurrency(overview.average_cost);
+
+        const cacheBadge = document.getElementById("statsCacheBadge");
+        if (cacheBadge) {
+            const hitText = result.cached ? "Cache HIT" : "Cache MISS";
+            const msText = result.response_time_ms != null ? `${result.response_time_ms} ms` : "--";
+            cacheBadge.textContent = `${hitText} · ${msText}`;
+            cacheBadge.className = result.cached
+                ? "badge bg-success-subtle text-success border ms-2"
+                : "badge bg-warning-subtle text-warning border ms-2";
+        }
 
         const statusLabels = statuses.map(item => getStatusName(item.status));
         const statusValues = statuses.map(item => Number(item.total));

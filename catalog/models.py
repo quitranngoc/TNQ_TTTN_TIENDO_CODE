@@ -1,5 +1,6 @@
 
 from django.conf import settings
+from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -263,3 +264,110 @@ class Ticket(models.Model):
 
     def __str__(self):
         return f"[{self.get_priority_display()}] {self.title}"
+
+
+# =====================================================
+# 6. ATTACHMENT - FILE DINH KEM AN TOAN
+# =====================================================
+
+class Attachment(models.Model):
+    ticket = models.ForeignKey(
+        Ticket,
+        on_delete=models.CASCADE,
+        related_name="attachments",
+        verbose_name="Phieu yeu cau",
+    )
+
+    file = models.FileField(
+        upload_to="attachments/%Y/%m/",
+        validators=[FileExtensionValidator(["png", "jpg", "pdf", "docx"])],
+        verbose_name="Tep dinh kem",
+    )
+
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="uploaded_attachments",
+        verbose_name="Nguoi tai len",
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Thoi gian tai len",
+    )
+
+    class Meta:
+        verbose_name = "Tep dinh kem"
+        verbose_name_plural = "Tep dinh kem"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Attachment #{self.pk} (Ticket #{self.ticket_id})"
+
+
+# =====================================================
+# 7. EXPORT JOB - XUAT BAO CAO EXCEL CHAY NEN
+# =====================================================
+
+class ExportJob(models.Model):
+    STATUS_PENDING = "PENDING"
+    STATUS_PROCESSING = "PROCESSING"
+    STATUS_COMPLETED = "COMPLETED"
+    STATUS_FAILED = "FAILED"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Dang cho"),
+        (STATUS_PROCESSING, "Dang xu ly"),
+        (STATUS_COMPLETED, "Hoan tat"),
+        (STATUS_FAILED, "That bai"),
+    ]
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="export_jobs",
+        verbose_name="Nguoi yeu cau",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+        db_index=True,
+        verbose_name="Trang thai xuat",
+    )
+
+    file = models.FileField(
+        upload_to="exports/%Y/%m/",
+        null=True,
+        blank=True,
+        verbose_name="Tep bao cao Excel",
+    )
+
+    error_message = models.TextField(
+        blank=True,
+        verbose_name="Thong bao loi",
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Thoi gian tao",
+    )
+
+    completed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Thoi gian hoan tat",
+    )
+
+    class Meta:
+        verbose_name = "Tac vu xuat bao cao"
+        verbose_name_plural = "Tac vu xuat bao cao"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"ExportJob #{self.pk} [{self.status}]"

@@ -7,6 +7,9 @@ from .views import (
     LogoutView,
     MeView,
     RegisterView,
+    TicketExportCreateView,
+    TicketExportDetailView,
+    TicketExportDownloadView,
     TicketViewSet,
     DashboardStatisticsView,
     DashboardTicketListView,
@@ -40,6 +43,22 @@ urlpatterns = [
         "employees/",
         AssigneeListView.as_view(),
         name="employee-list",
+    ),
+    # API Xuat bao cao Excel chay nen
+    path(
+        "exports/tickets/",
+        TicketExportCreateView.as_view(),
+        name="ticket-export-create",
+    ),
+    path(
+        "exports/<int:job_id>/",
+        TicketExportDetailView.as_view(),
+        name="ticket-export-detail",
+    ),
+    path(
+        "exports/<int:job_id>/download/",
+        TicketExportDownloadView.as_view(),
+        name="ticket-export-download",
     ),
     # API Nghiep vu TicketDesk
     path("", include(router.urls)),

@@ -1,20 +1,24 @@
-from django.contrib.auth import login, logout
+import time
+from django.contrib.auth import get_user_model, login, logout
+from django.http import FileResponse
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, permissions, status, views, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.contrib.auth import get_user_model
-from .models import Category, Ticket, UserProfile
+from .models import Attachment, Category, ExportJob, Ticket, UserProfile
 from .permissions import CategoryPermission, IsSupportStaffUser, TicketPermission
 
 from .serializers import (
     AssigneeSerializer,
+    AttachmentSerializer,
     CategorySerializer,
+    ExportJobSerializer,
     LoginSerializer,
     RegisterSerializer,
     TicketSerializer,
@@ -25,9 +29,12 @@ from .services import (
     InvalidAssigneeError,
     TicketClosedError,
     assign_ticket,
+    create_export_job,
     create_ticket,
-    get_ticket_statistics,
     get_ticket_list,
+    get_ticket_statistics_with_cache_info,
+    invalidate_ticket_statistics,
+    schedule_status_notification,
 )
 User = get_user_model()
 
@@ -172,6 +179,17 @@ class TicketViewSet(viewsets.ModelViewSet):
         except ValueError as e:
             raise ValidationError({"estimated_cost": str(e)})
 
+    def perform_update(self, serializer):
+        old_status = serializer.instance.status
+        ticket = serializer.save()
+        invalidate_ticket_statistics()
+        if ticket.status != old_status:
+            schedule_status_notification(ticket.pk)
+
+    def perform_destroy(self, instance):
+        instance.delete()
+        invalidate_ticket_statistics()
+
     @extend_schema(
         request={"application/json": {"type": "object", "properties": {"assignee_id": {"type": "integer", "nullable": True}}}},
         responses={200: TicketSerializer},
@@ -201,6 +219,33 @@ class TicketViewSet(viewsets.ModelViewSet):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        tags=["Attachments"],
+        request=AttachmentSerializer,
+        responses={200: AttachmentSerializer(many=True), 201: AttachmentSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        url_path="attachments",
+        parser_classes=[MultiPartParser, FormParser],
+        permission_classes=[permissions.IsAuthenticatedOrReadOnly],
+    )
+    def attachments(self, request, pk=None):
+        ticket = self.get_object()
+        if request.method == "GET":
+            qs = ticket.attachments.select_related("uploaded_by").all()
+            serializer = AttachmentSerializer(qs, many=True, context={"request": request})
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+        serializer = AttachmentSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        attachment = serializer.save(ticket=ticket, uploaded_by=request.user)
+        return Response(
+            AttachmentSerializer(attachment, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
@@ -217,21 +262,28 @@ class CategoryViewSet(viewsets.ModelViewSet):
     ordering = ["id"]
 class DashboardStatisticsView(views.APIView):
     """
-    API thong ke Ticket
+    API thong ke Ticket (co cache + do thoi gian phan hoi)
     """
     permission_classes = [TicketPermission]
 
     @extend_schema(tags=["Dashboard"], responses={200: dict})
     def get(self, request):
-        data = get_ticket_statistics()
+        started_at = time.perf_counter()
+        data, is_cached = get_ticket_statistics_with_cache_info()
+        elapsed_ms = round((time.perf_counter() - started_at) * 1000, 3)
 
-        return Response(
+        response = Response(
             {
                 "success": True,
+                "cached": is_cached,
+                "response_time_ms": elapsed_ms,
                 "statistics": data,
             },
             status=status.HTTP_200_OK,
         )
+        response["X-Response-Time-Ms"] = str(elapsed_ms)
+        response["X-Cache-Hit"] = "HIT" if is_cached else "MISS"
+        return response
 
 
 class DashboardTicketListView(views.APIView):
@@ -330,4 +382,62 @@ class AssigneeListView(views.APIView):
                 "employees": serializer.data,
             },
             status=status.HTTP_200_OK,
+        )
+
+
+class TicketExportCreateView(views.APIView):
+    """Khoi tao tac vu xuat bao cao Excel chay nen qua Celery."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(tags=["Exports"], request=None, responses={202: ExportJobSerializer})
+    def post(self, request):
+        job = create_export_job(created_by=request.user)
+        job.refresh_from_db()
+        return Response(
+            {
+                "success": True,
+                "job": ExportJobSerializer(job).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class TicketExportDetailView(views.APIView):
+    """Kiem tra trang thai tac vu xuat bao cao Excel."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(tags=["Exports"], responses={200: ExportJobSerializer})
+    def get(self, request, job_id):
+        job = get_object_or_404(ExportJob, pk=job_id)
+        return Response(
+            {
+                "success": True,
+                "job": ExportJobSerializer(job).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class TicketExportDownloadView(views.APIView):
+    """Tai tep bao cao Excel khi tac vu da hoan tat."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(tags=["Exports"], responses={200: bytes})
+    def get(self, request, job_id):
+        job = get_object_or_404(ExportJob, pk=job_id)
+        if job.status != ExportJob.STATUS_COMPLETED or not job.file:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Báo cáo chưa sẵn sàng để tải.",
+                    "status": job.status,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        return FileResponse(
+            job.file.open("rb"),
+            as_attachment=True,
+            filename=f"tickets_report_{job.pk}.xlsx",
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )

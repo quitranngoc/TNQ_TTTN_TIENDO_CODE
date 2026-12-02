@@ -1,7 +1,13 @@
 from decimal import Decimal
+from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Count, Sum, Avg
-from .models import Ticket, UserProfile, get_user_role
+from django.db.models import Avg, Count, Sum
+
+from .models import ExportJob, Ticket, UserProfile, get_user_role
+from .tasks import export_tickets_excel, notify_status_changed
+
+STATS_KEY = "dashboard:stats"
+STATS_CACHE_TIMEOUT = 300
 
 
 class TicketClosedError(ValueError):
@@ -10,6 +16,16 @@ class TicketClosedError(ValueError):
 
 class InvalidAssigneeError(ValueError):
     """Loi khi phan cong Ticket cho nguoi khong phai nhan vien ho tro / quan ly."""
+
+
+def invalidate_ticket_statistics() -> None:
+    """Xoa cache thong ke khi du lieu Ticket thay doi."""
+    cache.delete(STATS_KEY)
+
+
+def schedule_status_notification(ticket_id: int) -> None:
+    """Day task gui email sau khi transaction DB da commit thanh cong."""
+    transaction.on_commit(lambda: notify_status_changed.delay(ticket_id))
 
 
 @transaction.atomic
@@ -42,6 +58,7 @@ def create_ticket(
         created_by=created_by,
     )
 
+    transaction.on_commit(invalidate_ticket_statistics)
     return ticket
 
 
@@ -51,7 +68,8 @@ def assign_ticket(ticket_id, assignee):
     Phan cong nhan vien ho tro / quan ly xu ly Ticket.
     - Khong cho phep phan cong neu Ticket da o trang thai CLOSED.
     - Nguoi duoc phan cong (neu khong phai None) phai co vai tro staff hoac manager.
-    - Neu Ticket dang OPEN va co nguoi xu ly moi -> tu dong chuyen sang IN_PROGRESS.
+    - Neu Ticket dang OPEN va co nguoi xu ly moi -> tu dong chuyen sang IN_PROGRESS
+      va gui email thong bao chay nen qua Celery trong transaction.on_commit.
     """
     ticket = Ticket.objects.select_for_update().get(pk=ticket_id)
 
@@ -65,21 +83,37 @@ def assign_ticket(ticket_id, assignee):
                 "Nguoi duoc phan cong phai la nhan vien ho tro hoac quan ly."
             )
 
+    previous_status = ticket.status
     ticket.assignee = assignee
     if assignee is not None and ticket.status == Ticket.STATUS_OPEN:
         ticket.status = Ticket.STATUS_IN_PROGRESS
 
     ticket.save(update_fields=["assignee", "status", "updated_at"])
+    transaction.on_commit(invalidate_ticket_statistics)
+
+    if ticket.status != previous_status:
+        schedule_status_notification(ticket.pk)
+
     return ticket
 
 
-def get_ticket_statistics():
+@transaction.atomic
+def create_export_job(created_by=None) -> ExportJob:
+    """Tao tac vu xuat bao cao Excel va day vao hang doi Celery sau khi commit."""
+    job = ExportJob.objects.create(
+        created_by=created_by,
+        status=ExportJob.STATUS_PENDING,
+    )
+    transaction.on_commit(lambda: export_tickets_excel.delay(job.pk))
+    return job
 
+
+def compute_ticket_statistics() -> dict:
     # 1. Thong ke tong quan bang aggregate()
     overview = Ticket.objects.aggregate(
         total_tickets=Count("id"),
         total_cost=Sum("estimated_cost"),
-        average_cost=Avg("estimated_cost")
+        average_cost=Avg("estimated_cost"),
     )
 
     # 2. Thong ke ticket theo trang thai bang annotate()
@@ -101,8 +135,29 @@ def get_ticket_statistics():
     return {
         "overview": overview,
         "by_status": list(status_statistics),
-        "by_assignee": list(assignee_statistics)
+        "by_assignee": list(assignee_statistics),
     }
+
+
+def get_ticket_statistics() -> dict:
+    return cache.get_or_set(
+        STATS_KEY,
+        compute_ticket_statistics,
+        timeout=STATS_CACHE_TIMEOUT,
+    )
+
+
+def get_ticket_statistics_with_cache_info() -> tuple[dict, bool]:
+    """Tra ve (statistics_dict, is_cache_hit) de do hieu nang cache."""
+    cached_data = cache.get(STATS_KEY)
+    if cached_data is not None:
+        return cached_data, True
+
+    fresh_data = compute_ticket_statistics()
+    cache.set(STATS_KEY, fresh_data, timeout=STATS_CACHE_TIMEOUT)
+    return fresh_data, False
+
+
 def get_ticket_list(processed=None, status=None, assignee=None):
     tickets = Ticket.objects.select_related(
         "category", "assignee", "created_by"

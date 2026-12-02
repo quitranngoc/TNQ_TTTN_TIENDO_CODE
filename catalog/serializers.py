@@ -2,9 +2,11 @@ from django.contrib.auth import authenticate, get_user_model
 from rest_framework import serializers
 
 from .models import (
-    UserProfile,
+    Attachment,
     Category,
+    ExportJob,
     Ticket,
+    UserProfile,
     get_user_role,
 )
 
@@ -200,3 +202,51 @@ class AssigneeSerializer(serializers.ModelSerializer):
             "last_name",
             "role",
         ]
+
+
+MAX_ATTACHMENT_SIZE_BYTES = 5 * 1024 * 1024
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.ReadOnlyField(source="uploaded_by.username")
+
+    class Meta:
+        model = Attachment
+        fields = [
+            "id",
+            "ticket",
+            "file",
+            "uploaded_by",
+            "uploaded_by_name",
+            "created_at",
+        ]
+        read_only_fields = ["id", "ticket", "uploaded_by", "uploaded_by_name", "created_at"]
+
+    def validate_file(self, uploaded_file):
+        if uploaded_file.size > MAX_ATTACHMENT_SIZE_BYTES:
+            raise serializers.ValidationError("File tối đa 5 MB.")
+        return uploaded_file
+
+
+class ExportJobSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.ReadOnlyField(source="created_by.username")
+    download_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ExportJob
+        fields = [
+            "id",
+            "status",
+            "created_by",
+            "created_by_name",
+            "download_url",
+            "error_message",
+            "created_at",
+            "completed_at",
+        ]
+        read_only_fields = fields
+
+    def get_download_url(self, obj) -> str | None:
+        if obj.status == ExportJob.STATUS_COMPLETED and obj.file:
+            return f"/api/v1/exports/{obj.pk}/download/"
+        return None
