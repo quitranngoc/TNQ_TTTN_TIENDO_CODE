@@ -1154,9 +1154,7 @@ async function loadEmployees() {
             const option = document.createElement("option");
             option.value = employee.id;
             const fullName = `${employee.first_name || ""} ${employee.last_name || ""}`.trim();
-            option.textContent = fullName
-                ? `${fullName} (${employee.username})`
-                : employee.username;
+            option.textContent = fullName || employee.username;
             select.appendChild(option);
         });
 
@@ -1585,6 +1583,7 @@ async function loadTickets(filter = "all") {
         const tickets = result.tickets || [];
         const tbody = document.getElementById("ticketTableBody");
         const canEdit = isStaffOrManager();
+        const canAssign = isManager();
         const canDelete = isManager();
 
         document.getElementById("ticketCount").textContent = `Tổng số: ${result.count} Ticket`;
@@ -1625,7 +1624,7 @@ async function loadTickets(filter = "all") {
                     </span>
                 `;
 
-            const assigneeCell = canEdit
+            const assigneeCell = canAssign
                 ? `
                     <select
                         class="form-select form-select-sm"
@@ -1641,9 +1640,7 @@ async function loadTickets(filter = "all") {
                                 ${Number(ticket.assignee) === Number(employee.id) ? "selected" : ""}
                             >
                                 ${escapeHTML(
-                                    employee.first_name || employee.last_name
-                                        ? `${employee.first_name} ${employee.last_name} (${employee.username})`
-                                        : employee.username
+                                    `${employee.first_name || ""} ${employee.last_name || ""}`.trim() || employee.username
                                 )}
                             </option>
                         `).join("")}

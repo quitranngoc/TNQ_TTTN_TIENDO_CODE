@@ -16,9 +16,9 @@ class UserProfile(models.Model):
     ROLE_MANAGER = "manager"
 
     ROLE_CHOICES = [
-        (ROLE_GUEST, "Khach"),
-        (ROLE_STAFF, "Nhan vien ho tro"),
-        (ROLE_MANAGER, "Quan ly"),
+        (ROLE_GUEST, "Khách hàng"),
+        (ROLE_STAFF, "Nhân viên hỗ trợ"),
+        (ROLE_MANAGER, "Quản lý"),
     ]
 
     user = models.OneToOneField(
@@ -284,6 +284,11 @@ class Attachment(models.Model):
         verbose_name="Tep dinh kem",
     )
 
+    size = models.PositiveBigIntegerField(
+        default=0,
+        verbose_name="Kich thuoc tep (bytes)",
+    )
+
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -303,8 +308,56 @@ class Attachment(models.Model):
         verbose_name_plural = "Tep dinh kem"
         ordering = ["-created_at"]
 
+    def save(self, *args, **kwargs):
+        if self.file and not self.size:
+            try:
+                self.size = self.file.size
+            except (OSError, ValueError):
+                pass
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Attachment #{self.pk} (Ticket #{self.ticket_id})"
+
+
+# =====================================================
+# 7. COMMENT - BINH LUAN TRAO DOI TREN TICKET
+# =====================================================
+
+class Comment(models.Model):
+    ticket = models.ForeignKey(
+        Ticket,
+        on_delete=models.CASCADE,
+        related_name="comments",
+        verbose_name="Phieu yeu cau",
+    )
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ticket_comments",
+        verbose_name="Nguoi binh luan",
+    )
+
+    content = models.TextField(
+        verbose_name="Noi dung binh luan",
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Thoi gian binh luan",
+    )
+
+    class Meta:
+        verbose_name = "Binh luan Ticket"
+        verbose_name_plural = "Binh luan Ticket"
+        ordering = ["created_at"]
+
+    def __str__(self):
+        author_name = self.author.username if self.author else "An danh"
+        return f"Comment #{self.pk} by {author_name} on Ticket #{self.ticket_id}"
 
 
 # =====================================================

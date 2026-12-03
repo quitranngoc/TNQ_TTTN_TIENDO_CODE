@@ -1,0 +1,61 @@
+<h6 class="fw-bold mb-3"><i class="bi bi-sliders me-1"></i>Trạng thái & Phân công</h6>
+
+{% if workflow_success %}
+  <div class="alert alert-success py-2 small mb-3">{{ workflow_success }}</div>
+{% endif %}
+{% if workflow_error %}
+  <div class="alert alert-danger py-2 small mb-3">{{ workflow_error }}</div>
+{% endif %}
+
+<div class="mb-3">
+  <div class="small text-muted">Trạng thái hiện tại</div>
+  <span class="status-badge status-{{ ticket.status }} mt-1">{{ ticket.get_status_display }}</span>
+</div>
+
+<div class="mb-3">
+  <div class="small text-muted">Người phụ trách</div>
+  <div class="fw-semibold">
+    {% if ticket.assignee %}
+      {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
+    {% else %}
+      Chưa phân công
+    {% endif %}
+  </div>
+</div>
+
+{% if can_manage %}
+  <form hx-post="{% url 'tickets:update-workflow' ticket.pk %}"
+        hx-target="#workflow-box"
+        hx-swap="innerHTML"
+        method="post"
+        action="{% url 'tickets:update-workflow' ticket.pk %}"
+        class="border-top pt-3">
+    {% csrf_token %}
+    <div class="mb-2">
+      <label class="form-label small text-muted mb-1">Đổi trạng thái</label>
+      <select name="status" class="form-select form-select-sm">
+        {% for val, label in status_choices %}
+          <option value="{{ val }}" {% if ticket.status == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    {% if can_assign %}
+      <div class="mb-3">
+        <label class="form-label small text-muted mb-1">Phân công nhân viên</label>
+        <select name="assignee" class="form-select form-select-sm">
+          <option value="">Chưa phân công</option>
+          {% for emp in employees %}
+            <option value="{{ emp.id }}" {% if ticket.assignee_id == emp.id %}selected{% endif %}>
+              {{ emp.get_full_name|default:emp.username }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+    {% endif %}
+
+    <button type="submit" class="btn btn-primary btn-sm w-100">
+      <i class="bi bi-check2-circle"></i> Cập nhật (HTMX)
+    </button>
+  </form>
+{% endif %}

@@ -2,16 +2,41 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import Attachment, Category, ExportJob, Ticket, UserProfile
+from .models import Attachment, Category, Comment, ExportJob, Ticket, UserProfile, get_user_role
 
 User = get_user_model()
+
+
+class ManagerOnlyAdminMixin:
+    """Chi cho phep Quan ly / Superuser truy cap & chinh sua quyen tai khoan."""
+
+    def _is_manager(self, request):
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+        return user.is_superuser or get_user_role(user) == UserProfile.ROLE_MANAGER
+
+    def has_module_permission(self, request):
+        return self._is_manager(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._is_manager(request)
+
+    def has_add_permission(self, request):
+        return self._is_manager(request)
+
+    def has_change_permission(self, request, obj=None):
+        return self._is_manager(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._is_manager(request)
 
 
 admin.site.unregister(User)
 
 
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(ManagerOnlyAdminMixin, BaseUserAdmin):
     list_display = (
         "username",
         "email",
@@ -35,7 +60,7 @@ class UserAdmin(BaseUserAdmin):
 
 
 @admin.register(UserProfile)
-class UserProfileAdmin(admin.ModelAdmin):
+class UserProfileAdmin(ManagerOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("id", "user", "role")
     list_filter = ("role",)
     search_fields = ("user__username", "user__email")
@@ -70,9 +95,16 @@ class TicketAdmin(admin.ModelAdmin):
 
 @admin.register(Attachment)
 class AttachmentAdmin(admin.ModelAdmin):
-    list_display = ("id", "ticket", "file", "uploaded_by", "created_at")
+    list_display = ("id", "ticket", "file", "size", "uploaded_by", "created_at")
     list_filter = ("created_at",)
     search_fields = ("ticket__title", "file")
+
+
+@admin.register(Comment)
+class CommentAdmin(admin.ModelAdmin):
+    list_display = ("id", "ticket", "author", "created_at")
+    list_filter = ("created_at",)
+    search_fields = ("ticket__title", "author__username", "content")
 
 
 @admin.register(ExportJob)

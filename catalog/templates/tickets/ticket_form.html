@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Tạo Ticket mới | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h3 class="fw-bold mb-1">Tạo Ticket sự cố mới</h3>
+        <p class="text-muted small mb-0">Gửi yêu cầu hỗ trợ kèm tệp minh họa (tùy chọn)</p>
+      </div>
+      <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Quay lại</a>
+    </div>
+
+    <div class="td-card">
+      <form method="post" enctype="multipart/form-data" action="{% url 'tickets:create' %}">
+        {% csrf_token %}
+
+        <div class="row g-3">
+          <div class="col-md-8">
+            <label for="{{ form.title.id_for_label }}" class="form-label">{{ form.title.label }} *</label>
+            {{ form.title }}
+            {% if form.title.errors %}<div class="text-danger small mt-1">{{ form.title.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-4">
+            <label for="{{ form.category.id_for_label }}" class="form-label">{{ form.category.label }}</label>
+            {{ form.category }}
+            {% if form.category.errors %}<div class="text-danger small mt-1">{{ form.category.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="col-md-5">
+            <label for="{{ form.department.id_for_label }}" class="form-label">{{ form.department.label }}</label>
+            {{ form.department }}
+          </div>
+
+          <div class="col-md-3">
+            <label for="{{ form.priority.id_for_label }}" class="form-label">{{ form.priority.label }}</label>
+            {{ form.priority }}
+          </div>
+
+          <div class="col-md-2">
+            <label for="{{ form.sla_hours.id_for_label }}" class="form-label">SLA (giờ)</label>
+            {{ form.sla_hours }}
+          </div>
+
+          <div class="col-md-2">
+            <label for="{{ form.estimated_cost.id_for_label }}" class="form-label">Chi phí</label>
+            {{ form.estimated_cost }}
+          </div>
+
+          <div class="col-12">
+            <label for="{{ form.description.id_for_label }}" class="form-label">{{ form.description.label }}</label>
+            {{ form.description }}
+          </div>
+
+          <div class="col-12">
+            <label for="{{ form.attachment.id_for_label }}" class="form-label">{{ form.attachment.label }}</label>
+            {{ form.attachment }}
+            {% if form.attachment.errors %}<div class="text-danger small mt-1">{{ form.attachment.errors|join:", " }}</div>{% endif %}
+          </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 mt-4">
+          <a href="{% url 'tickets:list' %}" class="btn btn-light">Hủy</a>
+          <button type="submit" class="btn btn-success">
+            <i class="bi bi-check-lg"></i> Lưu Ticket
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

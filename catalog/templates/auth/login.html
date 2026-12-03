@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Đăng nhập | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+  <div class="col-md-5 col-lg-4">
+    <div class="td-card">
+      <h4 class="fw-bold mb-1"><i class="bi bi-box-arrow-in-right text-primary me-2"></i>Đăng nhập</h4>
+      <p class="text-muted small mb-4">Đăng nhập vào hệ thống hỗ trợ IT TicketDesk</p>
+
+      <form method="post" action="{% url 'web-login' %}">
+        {% csrf_token %}
+        {% if next %}
+          <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+
+        <div class="mb-3">
+          <label for="username" class="form-label">Tên đăng nhập</label>
+          <input type="text" id="username" name="username" class="form-control" required autofocus>
+        </div>
+
+        <div class="mb-3">
+          <label for="password" class="form-label">Mật khẩu</label>
+          <input type="password" id="password" name="password" class="form-control" required>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100">Đăng nhập</button>
+      </form>
+
+      <div class="text-center mt-3 small text-muted">
+        Chưa có tài khoản? <a href="{% url 'web-register' %}">Đăng ký ngay</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+<nav class="td-navbar">
+  <a href="{% url 'home' %}" class="td-brand">
+    <i class="bi bi-headset"></i>
+    <span>TicketDesk</span>
+  </a>
+
+  <div class="td-nav-links">
+    <a href="{% url 'home' %}" class="{% if request.path == '/' or request.path == '/dashboard/' %}active{% endif %}">
+      <i class="bi bi-grid"></i> Tổng quan
+    </a>
+    <a href="{% url 'tickets:list' %}" class="{% if request.path == '/tickets/' %}active{% endif %}">
+      <i class="bi bi-ticket-perforated"></i> Danh sách Ticket
+    </a>
+    <a href="{% url 'tickets:create' %}" class="{% if request.path == '/tickets/new/' %}active{% endif %}">
+      <i class="bi bi-plus-circle"></i> Tạo Ticket
+    </a>
+    <a href="/docs" target="_blank">
+      <i class="bi bi-file-earmark-code"></i> API Docs
+    </a>
+    <a href="/admin/" target="_blank">
+      <i class="bi bi-gear"></i> Admin
+    </a>
+  </div>
+
+  <div class="td-nav-user">
+    {% if request.user.is_authenticated %}
+      <span class="badge bg-light text-dark px-3 py-2 rounded-pill">
+        <i class="bi bi-person-circle text-primary me-1"></i>
+        {{ request.user.get_full_name|default:request.user.username }}
+        {% if request.user.profile %}
+          ({{ request.user.profile.get_role_display }})
+        {% endif %}
+      </span>
+      <form method="post" action="{% url 'web-logout' %}" class="m-0">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-light btn-sm">
+          <i class="bi bi-box-arrow-right"></i> Đăng xuất
+        </button>
+      </form>
+    {% else %}
+      <a href="{% url 'web-login' %}" class="btn btn-outline-light btn-sm">
+        <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
+      </a>
+      <a href="{% url 'web-register' %}" class="btn btn-primary btn-sm">
+        <i class="bi bi-person-plus"></i> Đăng ký
+      </a>
+    {% endif %}
+  </div>
+</nav>

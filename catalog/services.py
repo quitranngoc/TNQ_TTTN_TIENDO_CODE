@@ -127,15 +127,26 @@ def compute_ticket_statistics() -> dict:
     # 3. Thong ke ticket theo nguoi xu ly bang annotate()
     assignee_statistics = (
         Ticket.objects
-        .values("assignee__username")
+        .values("assignee__username", "assignee__first_name", "assignee__last_name")
         .annotate(total=Count("id"))
         .order_by("-total")
     )
 
+    by_assignee = []
+    for row in assignee_statistics:
+        full_name = f"{row['assignee__first_name'] or ''} {row['assignee__last_name'] or ''}".strip()
+        by_assignee.append(
+            {
+                "assignee__username": row["assignee__username"],
+                "assignee_full_name": full_name or row["assignee__username"] or "Chưa phân công",
+                "total": row["total"],
+            }
+        )
+
     return {
         "overview": overview,
         "by_status": list(status_statistics),
-        "by_assignee": list(assignee_statistics),
+        "by_assignee": by_assignee,
     }
 
 

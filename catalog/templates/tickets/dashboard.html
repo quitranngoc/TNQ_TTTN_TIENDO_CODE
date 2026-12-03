@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+{% block title %}Tổng quan | TicketDesk{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h3 class="fw-bold mb-1">Dashboard Tổng quan</h3>
+    <div class="text-muted small">
+      Theo dõi trạng thái xử lý Ticket thời gian thực
+      <span id="statsCacheBadge" class="badge bg-light text-secondary border ms-2">Đang tải...</span>
+    </div>
+  </div>
+
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'tickets:list' %}" class="btn btn-outline-primary btn-sm">
+      <i class="bi bi-search"></i> Lọc & Tìm kiếm (HTMX)
+    </a>
+    <a href="{% url 'tickets:create' %}" class="btn btn-success btn-sm">
+      <i class="bi bi-plus-circle"></i> Tạo Ticket
+    </a>
+    <button class="btn btn-outline-success btn-sm" id="exportExcelBtn" onclick="exportTicketsExcel()">
+      <i class="bi bi-file-earmark-excel"></i> Xuất Excel
+    </button>
+    <button class="btn btn-primary btn-sm" onclick="loadDashboardStats()">
+      <i class="bi bi-arrow-clockwise"></i> Làm mới
+    </button>
+  </div>
+</div>
+
+<div id="exportAlert" class="alert d-none alert-dismissible fade show mb-3" role="alert">
+  <span id="exportAlertText"></span>
+  <button type="button" class="btn-close" onclick="document.getElementById('exportAlert').classList.add('d-none')"></button>
+</div>
+
+<!-- CSS Grid: luoi the thong ke tu xuong dong -->
+<div class="stats mb-4">
+  <div class="td-card">
+    <div class="text-muted small">Tổng số Ticket</div>
+    <div class="fs-2 fw-bold text-primary mt-1" id="totalTickets">--</div>
+  </div>
+  <div class="td-card">
+    <div class="text-muted small">Đã xử lý (Resolved / Closed)</div>
+    <div class="fs-2 fw-bold text-success mt-1" id="processedTickets">--</div>
+  </div>
+  <div class="td-card">
+    <div class="text-muted small">Chưa xử lý</div>
+    <div class="fs-2 fw-bold text-warning mt-1" id="unprocessedTickets">--</div>
+  </div>
+  <div class="td-card">
+    <div class="text-muted small">Chi phí trung bình</div>
+    <div class="fs-2 fw-bold mt-1" style="color:#8454df;" id="averageCost">--</div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="td-card h-100">
+      <h6 class="fw-bold mb-1">Ticket theo trạng thái</h6>
+      <div class="text-muted small mb-3">Phân bố số lượng phiếu theo trạng thái</div>
+      <div style="height:260px;"><canvas id="statusChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="td-card h-100">
+      <h6 class="fw-bold mb-1">Ticket theo nhân viên phụ trách</h6>
+      <div class="text-muted small mb-3">Khối lượng Ticket đã phân công</div>
+      <div style="height:260px;"><canvas id="assigneeChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="td-card">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h6 class="fw-bold mb-0">Ticket mới nhất</h6>
+    <a href="{% url 'tickets:list' %}" class="btn btn-link btn-sm text-decoration-none p-0">Xem tất cả →</a>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Tiêu đề</th>
+          <th class="col-optional">Danh mục</th>
+          <th>Trạng thái</th>
+          <th class="col-optional">Người phụ trách</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ticket in recent_tickets %}
+          <tr>
+            <td>#{{ ticket.pk }}</td>
+            <td>
+              <a href="{% url 'tickets:detail' ticket.pk %}" class="fw-semibold text-decoration-none">
+                {{ ticket.title }}
+              </a>
+            </td>
+            <td class="col-optional">{{ ticket.category.name|default:"Chưa phân loại" }}</td>
+            <td><span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span></td>
+            <td class="col-optional">
+              {% if ticket.assignee %}
+                {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
+              {% else %}
+                Chưa phân công
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="text-center text-muted py-3">Chưa có Ticket nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let statusChart = null;
+let assigneeChart = null;
+
+const STATUS_NAMES = {
+  OPEN: "Mở",
+  IN_PROGRESS: "Đang xử lý",
+  PENDING: "Chờ phản hồi",
+  RESOLVED: "Đã giải quyết",
+  CLOSED: "Đã đóng"
+};
+
+function getCookie(name) {
+  for (let cookie of document.cookie.split(";")) {
+    cookie = cookie.trim();
+    if (cookie.startsWith(name + "=")) {
+      return decodeURIComponent(cookie.substring(name.length + 1));
+    }
+  }
+  return null;
+}
+
+function showExportAlert(message, type = "info") {
+  const box = document.getElementById("exportAlert");
+  box.className = `alert alert-${type} alert-dismissible fade show mb-3`;
+  document.getElementById("exportAlertText").textContent = message;
+}
+
+async function loadDashboardStats() {
+  try {
+    const resp = await fetch("/api/v1/dashboard/statistics/", { credentials: "same-origin" });
+    if (!resp.ok) throw new Error("Lỗi HTTP " + resp.status);
+    const result = await resp.json();
+
+    const data = result.statistics;
+    const overview = data.overview;
+    const statuses = data.by_status || [];
+    const assignees = data.by_assignee || [];
+
+    const total = Number(overview.total_tickets || 0);
+    const processed = statuses
+      .filter(i => ["RESOLVED", "CLOSED"].includes(i.status))
+      .reduce((sum, i) => sum + Number(i.total), 0);
+
+    document.getElementById("totalTickets").textContent = total;
+    document.getElementById("processedTickets").textContent = processed;
+    document.getElementById("unprocessedTickets").textContent = total - processed;
+    document.getElementById("averageCost").textContent =
+      Number(overview.average_cost || 0).toLocaleString("vi-VN") + " đ";
+
+    const badge = document.getElementById("statsCacheBadge");
+    badge.textContent = `${result.cached ? "Cache HIT" : "Cache MISS"} · ${result.response_time_ms} ms`;
+    badge.className = result.cached
+      ? "badge bg-success-subtle text-success border ms-2"
+      : "badge bg-warning-subtle text-warning border ms-2";
+
+    if (statusChart) statusChart.destroy();
+    statusChart = new Chart(document.getElementById("statusChart"), {
+      type: "doughnut",
+      data: {
+        labels: statuses.map(i => STATUS_NAMES[i.status] || i.status),
+        datasets: [{
+          data: statuses.map(i => Number(i.total)),
+          backgroundColor: ["#f5a623", "#2878e5", "#8454df", "#1eae64", "#64748b"],
+          borderWidth: 0
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+    });
+
+    if (assigneeChart) assigneeChart.destroy();
+    assigneeChart = new Chart(document.getElementById("assigneeChart"), {
+      type: "bar",
+      data: {
+        labels: assignees.map(i => i.assignee_full_name || i["assignee__username"] || "Chưa phân công"),
+        datasets: [{ label: "Số Ticket", data: assignees.map(i => Number(i.total)), backgroundColor: "#2878e5", borderRadius: 6 }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        plugins: { legend: { display: false } }
+      }
+    });
+  } catch (err) {
+    console.error("Lỗi tải thống kê:", err);
+  }
+}
+
+async function exportTicketsExcel() {
+  const btn = document.getElementById("exportExcelBtn");
+  btn.disabled = true;
+  try {
+    const startRes = await fetch("/api/v1/exports/tickets/", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-CSRFToken": getCookie("csrftoken") }
+    });
+    if (startRes.status === 401 || startRes.status === 403) {
+      showExportAlert("Vui lòng đăng nhập trước khi xuất báo cáo Excel.", "warning");
+      return;
+    }
+    const startData = await startRes.json();
+    let job = startData.job;
+    let tries = 0;
+    while ((job.status === "PENDING" || job.status === "PROCESSING") && tries < 20) {
+      await new Promise(r => setTimeout(r, 1000));
+      const poll = await (await fetch(`/api/v1/exports/${job.id}/`, { credentials: "same-origin" })).json();
+      job = poll.job;
+      tries++;
+    }
+    if (job.status === "COMPLETED" && job.download_url) {
+      showExportAlert(`Xuất báo cáo #${job.id} hoàn tất, đang tải về...`, "success");
+      window.location.href = job.download_url;
+    } else {
+      showExportAlert(`Tác vụ đang ở trạng thái: ${job.status}`, "warning");
+    }
+  } catch (err) {
+    showExportAlert("Lỗi xuất Excel: " + err.message, "danger");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadDashboardStats);
+</script>
+{% endblock %}

@@ -7,11 +7,20 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
-from catalog.views import dashboard_page
+from catalog.web_views import (
+    login_view,
+    logout_view,
+    register_view,
+    web_dashboard_view,
+)
 
 urlpatterns = [
-    path("", dashboard_page, name="home"),
-    path("dashboard/", dashboard_page, name="dashboard"),
+    path("", web_dashboard_view, name="home"),
+    path("dashboard/", web_dashboard_view, name="dashboard"),
+    path("login/", login_view, name="web-login"),
+    path("register/", register_view, name="web-register"),
+    path("logout/", logout_view, name="web-logout"),
+    path("tickets/", include("catalog.web_urls")),
     path("admin/", admin.site.urls),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("docs", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui-no-slash"),

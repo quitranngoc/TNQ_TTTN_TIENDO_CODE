@@ -1,0 +1,88 @@
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Tiêu đề</th>
+        <th class="col-optional">Danh mục</th>
+        <th class="col-optional">Phòng ban</th>
+        <th class="col-optional">Ưu tiên</th>
+        <th>Trạng thái</th>
+        <th class="col-optional">Phụ trách</th>
+        <th>Chi tiết</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ticket in tickets %}
+        <tr>
+          <td>#{{ ticket.pk }}</td>
+          <td>
+            <a href="{% url 'tickets:detail' ticket.pk %}" class="fw-semibold text-decoration-none">
+              {{ ticket.title }}
+            </a>
+          </td>
+          <td class="col-optional">{{ ticket.category.name|default:"Chưa phân loại" }}</td>
+          <td class="col-optional">{{ ticket.department|default:"-" }}</td>
+          <td class="col-optional">{{ ticket.get_priority_display }}</td>
+          <td>
+            <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
+          </td>
+          <td class="col-optional">
+            {% if ticket.assignee %}
+              {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
+            {% else %}
+              Chưa phân công
+            {% endif %}
+          </td>
+          <td>
+            <a href="{% url 'tickets:detail' ticket.pk %}" class="btn btn-outline-primary btn-sm">
+              Xem
+            </a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="8" class="text-center text-muted py-4">
+            Không tìm thấy Ticket phù hợp.
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2">
+  <div class="small text-muted">
+    Hiển thị {{ page_obj.start_index|default:0 }}–{{ page_obj.end_index|default:0 }} / {{ paginator.count }} Ticket
+  </div>
+
+  {% if is_paginated %}
+    <nav>
+      <ul class="pagination pagination-sm mb-0">
+        {% if page_obj.has_previous %}
+          <li class="page-item">
+            <a class="page-link"
+               href="?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
+               hx-get="{% url 'tickets:list' %}?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
+               hx-target="#ticket-table"
+               hx-push-url="true">Trước</a>
+          </li>
+        {% endif %}
+
+        <li class="page-item active">
+          <span class="page-link">{{ page_obj.number }} / {{ paginator.num_pages }}</span>
+        </li>
+
+        {% if page_obj.has_next %}
+          <li class="page-item">
+            <a class="page-link"
+               href="?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
+               hx-get="{% url 'tickets:list' %}?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
+               hx-target="#ticket-table"
+               hx-push-url="true">Sau</a>
+          </li>
+        {% endif %}
+      </ul>
+    </nav>
+  {% endif %}
+</div>

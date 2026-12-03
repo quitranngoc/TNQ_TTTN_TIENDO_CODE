@@ -22,7 +22,7 @@ def test_user_creation_signal_creates_profile_with_matching_role():
     assert guest.profile.role == UserProfile.ROLE_GUEST
     assert staff.profile.role == UserProfile.ROLE_STAFF
     assert manager.profile.role == UserProfile.ROLE_MANAGER
-    assert str(staff.profile) == "sig_staff (Nhan vien ho tro)"
+    assert str(staff.profile) == "sig_staff (Nhân viên hỗ trợ)"
 
 
 def test_user_save_recreates_missing_profile():

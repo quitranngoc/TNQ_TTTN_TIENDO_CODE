@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Đăng ký | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+  <div class="col-md-6 col-lg-5">
+    <div class="td-card">
+      <h4 class="fw-bold mb-1"><i class="bi bi-person-plus text-primary me-2"></i>Đăng ký tài khoản</h4>
+      <p class="text-muted small mb-4">Tài khoản mới mặc định có vai trò Khách để gửi và theo dõi Ticket</p>
+
+      <form method="post" action="{% url 'web-register' %}">
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="mb-3">
+            <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+
+        <button type="submit" class="btn btn-primary w-100">Tạo tài khoản</button>
+      </form>
+
+      <div class="text-center mt-3 small text-muted">
+        Đã có tài khoản? <a href="{% url 'web-login' %}">Đăng nhập</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

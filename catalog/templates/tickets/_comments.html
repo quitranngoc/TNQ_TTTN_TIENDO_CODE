@@ -1,0 +1,44 @@
+<h6 class="fw-bold mb-3"><i class="bi bi-chat-left-text me-1"></i>Bình luận trao đổi ({{ comments|length }})</h6>
+
+<div class="mb-3">
+  {% for comment in comments %}
+    <div class="border rounded p-3 mb-2 bg-light">
+      <div class="d-flex justify-content-between small mb-1">
+        <strong>
+          {% if comment.author %}
+            {{ comment.author.get_full_name|default:comment.author.username }}
+          {% else %}
+            Ẩn danh
+          {% endif %}
+        </strong>
+        <span class="text-muted">{{ comment.created_at|date:"d/m/Y H:i" }}</span>
+      </div>
+      <div class="small" style="white-space: pre-line;">{{ comment.content }}</div>
+    </div>
+  {% empty %}
+    <p class="text-muted small mb-0">Chưa có bình luận nào cho Ticket này.</p>
+  {% endfor %}
+</div>
+
+{% if request.user.is_authenticated %}
+  <form hx-post="{% url 'tickets:add-comment' ticket.pk %}"
+        hx-target="#comments-section"
+        hx-swap="innerHTML"
+        method="post"
+        action="{% url 'tickets:add-comment' ticket.pk %}">
+    {% csrf_token %}
+    <div class="mb-2">
+      {{ comment_form.content }}
+      {% if comment_form.content.errors %}
+        <div class="text-danger small mt-1">{{ comment_form.content.errors|join:", " }}</div>
+      {% endif %}
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">
+      <i class="bi bi-send"></i> Gửi bình luận
+    </button>
+  </form>
+{% else %}
+  <a href="{% url 'web-login' %}?next={{ request.path }}" class="btn btn-outline-primary btn-sm">
+    Đăng nhập để bình luận
+  </a>
+{% endif %}

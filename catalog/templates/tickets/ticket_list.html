@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Danh sách Ticket | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h3 class="fw-bold mb-1">Danh sách Ticket</h3>
+    <p class="text-muted small mb-0">Tìm kiếm và lọc động bằng HTMX không tải lại trang</p>
+  </div>
+  <a href="{% url 'tickets:create' %}" class="btn btn-success btn-sm">
+    <i class="bi bi-plus-circle"></i> Tạo Ticket mới
+  </a>
+</div>
+
+<div class="td-card mb-3">
+  <form id="ticket-filter-form"
+        class="row g-2 align-items-end"
+        hx-get="{% url 'tickets:list' %}"
+        hx-target="#ticket-table"
+        hx-push-url="true"
+        hx-indicator="#search-spinner">
+
+    <div class="col-md-4">
+      <label class="form-label small text-muted mb-1">Tìm kiếm</label>
+      <input type="search"
+             name="q"
+             value="{{ filters.q }}"
+             class="form-control"
+             placeholder="Nhập tiêu đề, mô tả hoặc phòng ban..."
+             hx-get="{% url 'tickets:list' %}"
+             hx-trigger="input changed delay:300ms, search"
+             hx-target="#ticket-table"
+             hx-include="#ticket-filter-form"
+             hx-push-url="true"
+             hx-indicator="#search-spinner">
+    </div>
+
+    <div class="col-md-2 col-sm-6">
+      <label class="form-label small text-muted mb-1">Trạng thái</label>
+      <select name="status"
+              class="form-select"
+              hx-get="{% url 'tickets:list' %}"
+              hx-trigger="change"
+              hx-target="#ticket-table"
+              hx-include="#ticket-filter-form"
+              hx-push-url="true">
+        <option value="">Tất cả</option>
+        {% for val, label in status_choices %}
+          <option value="{{ val }}" {% if filters.status == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="col-md-2 col-sm-6">
+      <label class="form-label small text-muted mb-1">Danh mục</label>
+      <select name="category"
+              class="form-select"
+              hx-get="{% url 'tickets:list' %}"
+              hx-trigger="change"
+              hx-target="#ticket-table"
+              hx-include="#ticket-filter-form"
+              hx-push-url="true">
+        <option value="">Tất cả</option>
+        {% for cat in categories %}
+          <option value="{{ cat.id }}" {% if filters.category == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="col-md-2 col-sm-6">
+      <label class="form-label small text-muted mb-1">Độ ưu tiên</label>
+      <select name="priority"
+              class="form-select"
+              hx-get="{% url 'tickets:list' %}"
+              hx-trigger="change"
+              hx-target="#ticket-table"
+              hx-include="#ticket-filter-form"
+              hx-push-url="true">
+        <option value="">Tất cả</option>
+        {% for val, label in priority_choices %}
+          <option value="{{ val }}" {% if filters.priority == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="col-md-2 col-sm-6">
+      <label class="form-label small text-muted mb-1">Người phụ trách</label>
+      <select name="assignee"
+              class="form-select"
+              hx-get="{% url 'tickets:list' %}"
+              hx-trigger="change"
+              hx-target="#ticket-table"
+              hx-include="#ticket-filter-form"
+              hx-push-url="true">
+        <option value="">Tất cả</option>
+        <option value="unassigned" {% if filters.assignee == "unassigned" %}selected{% endif %}>Chưa phân công</option>
+        {% for emp in employees %}
+          <option value="{{ emp.id }}" {% if filters.assignee == emp.id|stringformat:"s" %}selected{% endif %}>{{ emp.get_full_name|default:emp.username }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="col-12 d-flex justify-content-between align-items-center pt-1">
+      <span id="search-spinner" class="htmx-indicator text-primary small">
+        <span class="spinner-border spinner-border-sm me-1"></span>Đang lọc...
+      </span>
+      <a href="{% url 'tickets:list' %}" class="btn btn-link btn-sm text-secondary text-decoration-none p-0 ms-auto">
+        Đặt lại bộ lọc
+      </a>
+    </div>
+  </form>
+</div>
+
+<div id="ticket-table" class="td-card">
+  {% include "tickets/_table.html" %}
+</div>
+{% endblock %}

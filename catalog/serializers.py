@@ -128,7 +128,7 @@ class TicketSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
-        # Chi nhan vien ho tro va quan ly moi duoc phan cong Ticket
+        # Chi quan ly moi duoc phan cong Ticket
         if "assignee" in attrs:
             request = self.context.get("request")
 
@@ -139,12 +139,9 @@ class TicketSerializer(serializers.ModelSerializer):
 
             current_role = get_user_role(request.user)
 
-            if current_role not in [
-                UserProfile.ROLE_STAFF,
-                UserProfile.ROLE_MANAGER,
-            ]:
+            if current_role != UserProfile.ROLE_MANAGER:
                 raise serializers.ValidationError(
-                    {"assignee": "Ban khong co quyen phan cong Ticket."}
+                    {"assignee": "Chi quan ly moi co quyen phan cong Ticket."}
                 )
 
             assignee = attrs["assignee"]
@@ -216,11 +213,12 @@ class AttachmentSerializer(serializers.ModelSerializer):
             "id",
             "ticket",
             "file",
+            "size",
             "uploaded_by",
             "uploaded_by_name",
             "created_at",
         ]
-        read_only_fields = ["id", "ticket", "uploaded_by", "uploaded_by_name", "created_at"]
+        read_only_fields = ["id", "ticket", "size", "uploaded_by", "uploaded_by_name", "created_at"]
 
     def validate_file(self, uploaded_file):
         if uploaded_file.size > MAX_ATTACHMENT_SIZE_BYTES:

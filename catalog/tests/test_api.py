@@ -117,30 +117,37 @@ def test_guest_can_create_but_cannot_update_or_delete_ticket(api):
     assert delete_resp.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_staff_can_update_and_assign_but_cannot_delete_ticket(api):
+def test_staff_can_update_cost_but_cannot_assign_or_delete_ticket(api):
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
     ticket = TicketFactory(status=Ticket.STATUS_OPEN)
     api.force_authenticate(staff)
 
-    patch_resp = api.patch(
+    patch_cost = api.patch(
         f"/api/v1/tickets/{ticket.id}/",
-        {"estimated_cost": "150000.00", "assignee": staff.id},
+        {"estimated_cost": "150000.00", "status": Ticket.STATUS_IN_PROGRESS},
+        format="json",
+    )
+    patch_assign = api.patch(
+        f"/api/v1/tickets/{ticket.id}/",
+        {"assignee": staff.id},
         format="json",
     )
     delete_resp = api.delete(f"/api/v1/tickets/{ticket.id}/")
 
-    assert patch_resp.status_code == status.HTTP_200_OK
+    assert patch_cost.status_code == status.HTTP_200_OK
     ticket.refresh_from_db()
     assert str(ticket.estimated_cost) == "150000.00"
-    assert ticket.assignee == staff
+    assert ticket.status == Ticket.STATUS_IN_PROGRESS
+    assert patch_assign.status_code == status.HTTP_400_BAD_REQUEST
+    assert "assignee" in patch_assign.data["errors"]
     assert delete_resp.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_staff_cannot_assign_ticket_to_guest_via_patch(api):
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
+def test_manager_cannot_assign_ticket_to_guest_via_patch(api):
+    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
     guest = UserFactory(role=UserProfile.ROLE_GUEST)
     ticket = TicketFactory()
-    api.force_authenticate(staff)
+    api.force_authenticate(manager)
 
     resp = api.patch(
         f"/api/v1/tickets/{ticket.id}/", {"assignee": guest.id}, format="json"
@@ -150,23 +157,25 @@ def test_staff_cannot_assign_ticket_to_guest_via_patch(api):
     assert "assignee" in resp.data["errors"]
 
 
-def test_assign_action_sets_staff_and_blocks_guest_and_closed_ticket(api):
+def test_only_manager_can_assign_and_closed_ticket_is_blocked(api):
     guest = UserFactory(role=UserProfile.ROLE_GUEST)
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
+    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
     open_ticket = TicketFactory(status=Ticket.STATUS_OPEN)
     closed_ticket = TicketFactory(status=Ticket.STATUS_CLOSED)
 
-    # Guest bi chan 403
-    api.force_authenticate(guest)
-    guest_resp = api.post(
-        f"/api/v1/tickets/{open_ticket.id}/assign/",
-        {"assignee_id": staff.id},
-        format="json",
-    )
-    assert guest_resp.status_code == status.HTTP_403_FORBIDDEN
+    # Guest va Staff deu bi chan 403
+    for non_manager in (guest, staff):
+        api.force_authenticate(non_manager)
+        resp = api.post(
+            f"/api/v1/tickets/{open_ticket.id}/assign/",
+            {"assignee_id": staff.id},
+            format="json",
+        )
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    # Staff phan cong thanh cong -> tu chuyen IN_PROGRESS
-    api.force_authenticate(staff)
+    # Manager phan cong thanh cong -> tu chuyen IN_PROGRESS
+    api.force_authenticate(manager)
     ok_resp = api.post(
         f"/api/v1/tickets/{open_ticket.id}/assign/",
         {"assignee_id": staff.id},

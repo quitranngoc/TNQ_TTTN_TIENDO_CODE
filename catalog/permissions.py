@@ -10,6 +10,14 @@ class IsSupportStaffUser(permissions.BasePermission):
         return role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER] or request.user.is_staff or request.user.is_superuser
 
 
+class IsManagerUser(permissions.BasePermission):
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        role = get_user_role(request.user)
+        return role == UserProfile.ROLE_MANAGER or request.user.is_superuser
+
+
 class TicketPermission(permissions.BasePermission):
     """
     Phân quyền thao tác trên Ticket:

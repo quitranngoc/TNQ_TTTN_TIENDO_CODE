@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from .models import Attachment, Category, ExportJob, Ticket, UserProfile
-from .permissions import CategoryPermission, IsSupportStaffUser, TicketPermission
+from .permissions import CategoryPermission, IsManagerUser, TicketPermission
 
 from .serializers import (
     AssigneeSerializer,
@@ -198,7 +198,7 @@ class TicketViewSet(viewsets.ModelViewSet):
         detail=True,
         methods=["post"],
         url_path="assign",
-        permission_classes=[IsSupportStaffUser],
+        permission_classes=[IsManagerUser],
     )
     def assign(self, request, pk=None):
         ticket = self.get_object()
