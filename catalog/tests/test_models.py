@@ -1,9 +1,11 @@
 from decimal import Decimal
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 
-from catalog.models import Category, Ticket, UserProfile, get_user_role
+from catalog.models import Ticket, UserProfile, get_user_role
+
 from .factories import CategoryFactory, TicketFactory, UserFactory
 
 User = get_user_model()
@@ -12,9 +14,7 @@ pytestmark = pytest.mark.django_db
 
 def test_user_creation_signal_creates_profile_with_matching_role():
     guest = User.objects.create_user(username="sig_guest", password="Password123!")
-    staff = User.objects.create_user(
-        username="sig_staff", password="Password123!", is_staff=True
-    )
+    staff = User.objects.create_user(username="sig_staff", password="Password123!", is_staff=True)
     manager = User.objects.create_superuser(
         username="sig_manager", password="Password123!", email="m@ticketdesk.local"
     )

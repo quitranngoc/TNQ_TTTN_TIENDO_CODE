@@ -1,4 +1,5 @@
 from decimal import Decimal
+
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Avg, Count, Sum
@@ -118,23 +119,21 @@ def compute_ticket_statistics() -> dict:
 
     # 2. Thong ke ticket theo trang thai bang annotate()
     status_statistics = (
-        Ticket.objects
-        .values("status")
-        .annotate(total=Count("id"))
-        .order_by("status")
+        Ticket.objects.values("status").annotate(total=Count("id")).order_by("status")
     )
 
     # 3. Thong ke ticket theo nguoi xu ly bang annotate()
     assignee_statistics = (
-        Ticket.objects
-        .values("assignee__username", "assignee__first_name", "assignee__last_name")
+        Ticket.objects.values("assignee__username", "assignee__first_name", "assignee__last_name")
         .annotate(total=Count("id"))
         .order_by("-total")
     )
 
     by_assignee = []
     for row in assignee_statistics:
-        full_name = f"{row['assignee__first_name'] or ''} {row['assignee__last_name'] or ''}".strip()
+        full_name = (
+            f"{row['assignee__first_name'] or ''} {row['assignee__last_name'] or ''}".strip()
+        )
         by_assignee.append(
             {
                 "assignee__username": row["assignee__username"],
@@ -170,9 +169,9 @@ def get_ticket_statistics_with_cache_info() -> tuple[dict, bool]:
 
 
 def get_ticket_list(processed=None, status=None, assignee=None):
-    tickets = Ticket.objects.select_related(
-        "category", "assignee", "created_by"
-    ).order_by("-created_at")
+    tickets = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
+        "-created_at"
+    )
 
     # Loc theo trang thai xu ly
     if processed is True:

@@ -34,16 +34,13 @@ def notify_status_changed(ticket_id: int) -> bool:
 def remind_overdue_tickets() -> int:
     """Tac vu dinh ky (Celery Beat): nhac nho cac Ticket qua han SLA."""
     now = timezone.now()
-    active_tickets = (
-        Ticket.objects.select_related("assignee", "created_by")
-        .filter(
-            status__in=[
-                Ticket.STATUS_OPEN,
-                Ticket.STATUS_IN_PROGRESS,
-                Ticket.STATUS_PENDING,
-            ],
-            sla_hours__isnull=False,
-        )
+    active_tickets = Ticket.objects.select_related("assignee", "created_by").filter(
+        status__in=[
+            Ticket.STATUS_OPEN,
+            Ticket.STATUS_IN_PROGRESS,
+            Ticket.STATUS_PENDING,
+        ],
+        sla_hours__isnull=False,
     )
 
     sent_count = 0
@@ -103,9 +100,9 @@ def export_tickets_excel(job_id: int) -> str:
         ]
         ws.append(headers)
 
-        tickets = Ticket.objects.select_related(
-            "category", "assignee", "created_by"
-        ).order_by("-created_at")
+        tickets = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
+            "-created_at"
+        )
 
         for t in tickets:
             ws.append(

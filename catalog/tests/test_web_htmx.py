@@ -2,6 +2,7 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from catalog.models import Attachment, Comment, Ticket, UserProfile
+
 from .factories import CategoryFactory, TicketFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -26,14 +27,10 @@ def test_web_register_login_and_logout_flow(client):
     assert logout_resp.status_code == 302
     assert logout_resp.url == "/login/"
 
-    bad_login = client.post(
-        "/login/", {"username": "webguest", "password": "WrongPassword"}
-    )
+    bad_login = client.post("/login/", {"username": "webguest", "password": "WrongPassword"})
     assert bad_login.status_code == 200
 
-    ok_login = client.post(
-        "/login/", {"username": "webguest", "password": "Password123!"}
-    )
+    ok_login = client.post("/login/", {"username": "webguest", "password": "Password123!"})
     assert ok_login.status_code == 302
     assert ok_login.url == "/tickets/"
 
@@ -104,9 +101,7 @@ def test_web_create_ticket_requires_login_and_saves_attachment_size(client):
     category = CategoryFactory(name="Phần cứng")
     client.force_login(user)
 
-    sample = SimpleUploadedFile(
-        "screen.png", b"PNGDATA12345", content_type="image/png"
-    )
+    sample = SimpleUploadedFile("screen.png", b"PNGDATA12345", content_type="image/png")
     resp = client.post(
         "/tickets/new/",
         {
@@ -193,9 +188,7 @@ def test_ticket_detail_htmx_comments_and_workflow_update(client):
     assert ticket.assignee == staff
 
     # Upload attachment tren trang chi tiet
-    pdf_file = SimpleUploadedFile(
-        "guide.pdf", b"%PDF-1.4 ok", content_type="application/pdf"
-    )
+    pdf_file = SimpleUploadedFile("guide.pdf", b"%PDF-1.4 ok", content_type="application/pdf")
     att_resp = client.post(
         f"/tickets/{ticket.pk}/attachments/",
         {"file": pdf_file},

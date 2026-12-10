@@ -2,7 +2,10 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    AssigneeListView,
     CategoryViewSet,
+    DashboardStatisticsView,
+    DashboardTicketListView,
     LoginView,
     LogoutView,
     MeView,
@@ -11,10 +14,7 @@ from .views import (
     TicketExportDetailView,
     TicketExportDownloadView,
     TicketViewSet,
-    DashboardStatisticsView,
-    DashboardTicketListView,
     dashboard_page,
-    AssigneeListView,
 )
 
 router = DefaultRouter()

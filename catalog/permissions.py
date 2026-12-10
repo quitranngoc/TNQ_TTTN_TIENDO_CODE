@@ -1,4 +1,5 @@
 from rest_framework import permissions
+
 from .models import UserProfile, get_user_role
 
 
@@ -7,7 +8,11 @@ class IsSupportStaffUser(permissions.BasePermission):
         if not (request.user and request.user.is_authenticated):
             return False
         role = get_user_role(request.user)
-        return role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER] or request.user.is_staff or request.user.is_superuser
+        return (
+            role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER]
+            or request.user.is_staff
+            or request.user.is_superuser
+        )
 
 
 class IsManagerUser(permissions.BasePermission):
@@ -42,7 +47,11 @@ class TicketPermission(permissions.BasePermission):
 
         if request.method in ["PUT", "PATCH"]:
             # Chi nhan vien ho tro va quan ly duoc cap nhat tien do xu ly
-            return role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER] or request.user.is_staff or request.user.is_superuser
+            return (
+                role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER]
+                or request.user.is_staff
+                or request.user.is_superuser
+            )
 
         if request.method == "DELETE":
             # Chi quan ly duoc phep xoa ticket
@@ -67,4 +76,3 @@ class CategoryPermission(permissions.BasePermission):
 
         role = get_user_role(request.user)
         return role == UserProfile.ROLE_MANAGER or request.user.is_superuser
-

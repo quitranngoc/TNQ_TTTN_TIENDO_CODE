@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from catalog.models import Category, Ticket, UserProfile
+
 from .factories import CategoryFactory, TicketFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -11,6 +12,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def api():
     return APIClient()
+
 
 def test_register_guest_user_returns_token(api):
     payload = {
@@ -90,6 +92,7 @@ def test_login_invalid_credentials_returns_400(api):
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
     assert resp.data["success"] is False
 
+
 def test_create_ticket_requires_login(api):
     resp = api.post("/api/v1/tickets/", {"title": "Máy in hỏng"}, format="json")
 
@@ -149,9 +152,7 @@ def test_manager_cannot_assign_ticket_to_guest_via_patch(api):
     ticket = TicketFactory()
     api.force_authenticate(manager)
 
-    resp = api.patch(
-        f"/api/v1/tickets/{ticket.id}/", {"assignee": guest.id}, format="json"
-    )
+    resp = api.patch(f"/api/v1/tickets/{ticket.id}/", {"assignee": guest.id}, format="json")
 
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "assignee" in resp.data["errors"]
@@ -216,9 +217,7 @@ def test_create_ticket_validation_rejects_negative_cost_and_missing_title(api):
         {"title": "Thay card mạng", "estimated_cost": "-100000"},
         format="json",
     )
-    no_title_resp = api.post(
-        "/api/v1/tickets/", {"estimated_cost": "100000"}, format="json"
-    )
+    no_title_resp = api.post("/api/v1/tickets/", {"estimated_cost": "100000"}, format="json")
 
     assert neg_resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "estimated_cost" in neg_resp.data["errors"]
@@ -238,6 +237,7 @@ def test_list_filter_and_search_tickets(api):
     assert search_resp.data["count"] == 1
     assert filter_resp.status_code == status.HTTP_200_OK
     assert filter_resp.data["count"] == 1
+
 
 def test_only_manager_can_manage_categories(api):
     guest = UserFactory(role=UserProfile.ROLE_GUEST)
@@ -263,14 +263,10 @@ def test_only_manager_can_manage_categories(api):
     assert create_resp.status_code == status.HTTP_201_CREATED
     cat_id = create_resp.data["id"]
 
-    dup_resp = api.post(
-        "/api/v1/categories/", {"name": "An toàn thông tin"}, format="json"
-    )
+    dup_resp = api.post("/api/v1/categories/", {"name": "An toàn thông tin"}, format="json")
     assert dup_resp.status_code == status.HTTP_400_BAD_REQUEST
 
-    patch_resp = api.patch(
-        f"/api/v1/categories/{cat_id}/", {"name": "Bảo mật mạng"}, format="json"
-    )
+    patch_resp = api.patch(f"/api/v1/categories/{cat_id}/", {"name": "Bảo mật mạng"}, format="json")
     assert patch_resp.status_code == status.HTTP_200_OK
 
     del_resp = api.delete(f"/api/v1/categories/{cat_id}/")

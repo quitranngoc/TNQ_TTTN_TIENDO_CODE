@@ -1,13 +1,22 @@
+import os
 import tempfile
+
+import dj_database_url
+
 from .settings import *  # noqa: F401, F403
 
-# Dung SQLite in-memory cho test: nhanh, doc lap, khong anh huong DB PostgreSQL that
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
+# Neu CI truyen DATABASE_URL (PostgreSQL) thi test tren PostgreSQL; local mac dinh SQLite :memory:
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {
+        "default": dj_database_url.parse(os.environ["DATABASE_URL"]),
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
+    }
 
 # Dung LocMemCache va thu muc media tam de test khong phu thuoc Redis / file that
 CACHES = {
@@ -34,6 +43,4 @@ MAILERS = {
 
 # Tat debug_toolbar trong moi truong test
 INSTALLED_APPS = [app for app in INSTALLED_APPS if app != "debug_toolbar"]
-MIDDLEWARE = [
-    mw for mw in MIDDLEWARE if mw != "debug_toolbar.middleware.DebugToolbarMiddleware"
-]
+MIDDLEWARE = [mw for mw in MIDDLEWARE if mw != "debug_toolbar.middleware.DebugToolbarMiddleware"]

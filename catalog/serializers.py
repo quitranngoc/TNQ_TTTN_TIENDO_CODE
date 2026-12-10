@@ -163,6 +163,8 @@ class TicketSerializer(serializers.ModelSerializer):
         if value < 0:
             raise serializers.ValidationError("Gia khong duoc am.")
         return value
+
+
 class TicketListSerializer(serializers.ModelSerializer):
     category_name = serializers.ReadOnlyField(source="category.name")
     assignee_name = serializers.ReadOnlyField(source="assignee.username")
@@ -187,6 +189,8 @@ class TicketListSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
 class AssigneeSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source="profile.role", read_only=True)
 
