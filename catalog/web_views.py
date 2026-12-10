@@ -1,7 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Q
 from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
@@ -97,9 +96,9 @@ def logout_view(request):
 # =====================================================
 @ensure_csrf_cookie
 def web_dashboard_view(request):
-    recent_tickets = Ticket.objects.select_related(
-        "category", "assignee", "created_by"
-    ).order_by("-created_at")[:6]
+    recent_tickets = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
+        "-created_at"
+    )[:6]
     return render(
         request,
         "tickets/dashboard.html",
@@ -119,16 +118,14 @@ class TicketListView(ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        qs = Ticket.objects.select_related(
-            "category", "assignee", "created_by"
-        ).order_by("-created_at")
+        qs = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
+            "-created_at"
+        )
 
         q = self.request.GET.get("q", "").strip()
         if q:
             qs = qs.filter(
-                Q(title__icontains=q)
-                | Q(description__icontains=q)
-                | Q(department__icontains=q)
+                Q(title__icontains=q) | Q(description__icontains=q) | Q(department__icontains=q)
             )
 
         ticket_status = self.request.GET.get("status", "").strip()

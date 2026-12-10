@@ -1,4 +1,5 @@
 from decimal import Decimal
+
 import pytest
 
 from catalog.models import Ticket, UserProfile
@@ -10,6 +11,7 @@ from catalog.services import (
     get_ticket_list,
     get_ticket_statistics,
 )
+
 from .factories import CategoryFactory, TicketFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -109,9 +111,7 @@ def test_get_ticket_statistics_aggregates_counts_and_costs():
     status_map = {item["status"]: item["total"] for item in stats["by_status"]}
     assert status_map[Ticket.STATUS_OPEN] == 1
     assert status_map[Ticket.STATUS_RESOLVED] == 1
-    assignee_map = {
-        item["assignee__username"]: item["total"] for item in stats["by_assignee"]
-    }
+    assignee_map = {item["assignee__username"]: item["total"] for item in stats["by_assignee"]}
     assert assignee_map[staff.username] == 1
     assert assignee_map[None] == 1
 
@@ -119,9 +119,7 @@ def test_get_ticket_statistics_aggregates_counts_and_costs():
 def test_get_ticket_list_filters_by_processed_status_and_assignee():
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
     open_unassigned = TicketFactory(status=Ticket.STATUS_OPEN, assignee=None)
-    in_progress_assigned = TicketFactory(
-        status=Ticket.STATUS_IN_PROGRESS, assignee=staff
-    )
+    in_progress_assigned = TicketFactory(status=Ticket.STATUS_IN_PROGRESS, assignee=staff)
     resolved_assigned = TicketFactory(status=Ticket.STATUS_RESOLVED, assignee=staff)
 
     assert list(get_ticket_list(processed=True)) == [resolved_assigned]
@@ -129,9 +127,7 @@ def test_get_ticket_list_filters_by_processed_status_and_assignee():
         open_unassigned,
         in_progress_assigned,
     }
-    assert list(get_ticket_list(status=Ticket.STATUS_IN_PROGRESS)) == [
-        in_progress_assigned
-    ]
+    assert list(get_ticket_list(status=Ticket.STATUS_IN_PROGRESS)) == [in_progress_assigned]
     assert list(get_ticket_list(assignee="unassigned")) == [open_unassigned]
     assert set(get_ticket_list(assignee=staff.id)) == {
         in_progress_assigned,

@@ -6,3 +6,5 @@ __pycache__/
 htmlcov/
 db.sqlite3
 media/
+staticfiles/
+.venv/

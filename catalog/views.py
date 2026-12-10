@@ -1,6 +1,9 @@
 import time
+
 from django.contrib.auth import get_user_model, login, logout
 from django.http import FileResponse
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, permissions, status, views, viewsets
@@ -9,11 +12,9 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from django.shortcuts import get_object_or_404, render
-from django.views.decorators.csrf import ensure_csrf_cookie
-from .models import Attachment, Category, ExportJob, Ticket, UserProfile
-from .permissions import CategoryPermission, IsManagerUser, TicketPermission
 
+from .models import Category, ExportJob, Ticket, UserProfile
+from .permissions import CategoryPermission, IsManagerUser, TicketPermission
 from .serializers import (
     AssigneeSerializer,
     AttachmentSerializer,
@@ -21,8 +22,8 @@ from .serializers import (
     ExportJobSerializer,
     LoginSerializer,
     RegisterSerializer,
-    TicketSerializer,
     TicketListSerializer,
+    TicketSerializer,
     UserSerializer,
 )
 from .services import (
@@ -36,12 +37,15 @@ from .services import (
     invalidate_ticket_statistics,
     schedule_status_notification,
 )
+
 User = get_user_model()
+
 
 class LoginView(views.APIView):
     """
     API Đăng nhập: Trả về Token xác thực và thông tin vai trò người dùng
     """
+
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(tags=["Auth"], request=LoginSerializer, responses={200: UserSerializer})
@@ -69,6 +73,7 @@ class LogoutView(views.APIView):
     """
     API Đăng xuất: Thu hồi Token và xóa session
     """
+
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(tags=["Auth"], request=None, responses={200: None})
@@ -91,6 +96,7 @@ class MeView(views.APIView):
     """
     API Xem thông tin tài khoản và vai trò của người dùng hiện tại
     """
+
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(tags=["Auth"], responses={200: UserSerializer})
@@ -108,6 +114,7 @@ class RegisterView(views.APIView):
     """
     API Đăng ký tài khoản mới (mặc định vai trò Khách)
     """
+
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(tags=["Auth"], request=RegisterSerializer, responses={201: UserSerializer})
@@ -191,7 +198,12 @@ class TicketViewSet(viewsets.ModelViewSet):
         invalidate_ticket_statistics()
 
     @extend_schema(
-        request={"application/json": {"type": "object", "properties": {"assignee_id": {"type": "integer", "nullable": True}}}},
+        request={
+            "application/json": {
+                "type": "object",
+                "properties": {"assignee_id": {"type": "integer", "nullable": True}},
+            }
+        },
         responses={200: TicketSerializer},
     )
     @action(
@@ -260,10 +272,13 @@ class CategoryViewSet(viewsets.ModelViewSet):
     search_fields = ["name", "description"]
     ordering_fields = ["name", "id"]
     ordering = ["id"]
+
+
 class DashboardStatisticsView(views.APIView):
     """
     API thong ke Ticket (co cache + do thoi gian phan hoi)
     """
+
     permission_classes = [TicketPermission]
 
     @extend_schema(tags=["Dashboard"], responses={200: dict})
@@ -292,8 +307,14 @@ class DashboardTicketListView(views.APIView):
     @extend_schema(
         tags=["Dashboard"],
         parameters=[
-            OpenApiParameter("processed", bool, description="Lọc đã xử lý (true) / chưa xử lý (false)"),
-            OpenApiParameter("status", str, description="Trạng thái Ticket (OPEN, IN_PROGRESS, PENDING, RESOLVED, CLOSED)"),
+            OpenApiParameter(
+                "processed", bool, description="Lọc đã xử lý (true) / chưa xử lý (false)"
+            ),
+            OpenApiParameter(
+                "status",
+                str,
+                description="Trạng thái Ticket (OPEN, IN_PROGRESS, PENDING, RESOLVED, CLOSED)",
+            ),
             OpenApiParameter("assignee", str, description="ID nhân viên hoặc 'unassigned'"),
         ],
         responses={200: TicketListSerializer(many=True)},
@@ -313,10 +334,7 @@ class DashboardTicketListView(views.APIView):
                 processed = False
             else:
                 return Response(
-                    {
-                        "success": False,
-                        "message": "processed chi nhan true hoac false."
-                    },
+                    {"success": False, "message": "processed chi nhan true hoac false."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -329,10 +347,7 @@ class DashboardTicketListView(views.APIView):
         elif assignee_param:
             if not assignee_param.isdigit():
                 return Response(
-                    {
-                        "success": False,
-                        "message": "assignee phai la ID nhan vien hop le."
-                    },
+                    {"success": False, "message": "assignee phai la ID nhan vien hop le."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -355,23 +370,29 @@ class DashboardTicketListView(views.APIView):
             },
             status=status.HTTP_200_OK,
         )
-    
+
+
 @ensure_csrf_cookie
 def dashboard_page(request):
     return render(request, "catalog/dashboard.html")
+
 
 class AssigneeListView(views.APIView):
     permission_classes = [permissions.AllowAny]
 
     @extend_schema(tags=["Employees"], responses={200: AssigneeSerializer(many=True)})
     def get(self, request):
-        users = User.objects.filter(
-            profile__role__in=[
-                UserProfile.ROLE_STAFF,
-                UserProfile.ROLE_MANAGER,
-            ],
-            is_active=True,
-        ).select_related("profile").order_by("username")
+        users = (
+            User.objects.filter(
+                profile__role__in=[
+                    UserProfile.ROLE_STAFF,
+                    UserProfile.ROLE_MANAGER,
+                ],
+                is_active=True,
+            )
+            .select_related("profile")
+            .order_by("username")
+        )
 
         serializer = AssigneeSerializer(users, many=True)
 
@@ -387,6 +408,7 @@ class AssigneeListView(views.APIView):
 
 class TicketExportCreateView(views.APIView):
     """Khoi tao tac vu xuat bao cao Excel chay nen qua Celery."""
+
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(tags=["Exports"], request=None, responses={202: ExportJobSerializer})
@@ -404,6 +426,7 @@ class TicketExportCreateView(views.APIView):
 
 class TicketExportDetailView(views.APIView):
     """Kiem tra trang thai tac vu xuat bao cao Excel."""
+
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(tags=["Exports"], responses={200: ExportJobSerializer})
@@ -420,6 +443,7 @@ class TicketExportDetailView(views.APIView):
 
 class TicketExportDownloadView(views.APIView):
     """Tai tep bao cao Excel khi tac vu da hoan tat."""
+
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(tags=["Exports"], responses={200: bytes})

@@ -19,7 +19,9 @@ class RegisterForm(forms.Form):
     username = forms.CharField(
         max_length=150,
         label="Tên đăng nhập",
-        widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "Nhập tên đăng nhập"}),
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "Nhập tên đăng nhập"}
+        ),
     )
     email = forms.EmailField(
         required=False,
@@ -29,7 +31,9 @@ class RegisterForm(forms.Form):
     password = forms.CharField(
         min_length=6,
         label="Mật khẩu",
-        widget=forms.PasswordInput(attrs={"class": "form-control", "placeholder": "Tối thiểu 6 ký tự"}),
+        widget=forms.PasswordInput(
+            attrs={"class": "form-control", "placeholder": "Tối thiểu 6 ký tự"}
+        ),
     )
 
     def clean_username(self):
@@ -55,7 +59,9 @@ class TicketCreateForm(forms.Form):
     title = forms.CharField(
         max_length=200,
         label="Tiêu đề sự cố",
-        widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "VD: Máy in tầng 2 không in được"}),
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "VD: Máy in tầng 2 không in được"}
+        ),
     )
     category = forms.ModelChoiceField(
         queryset=Category.objects.filter(is_active=True),
@@ -94,7 +100,9 @@ class TicketCreateForm(forms.Form):
     description = forms.CharField(
         required=False,
         label="Mô tả chi tiết",
-        widget=forms.Textarea(attrs={"class": "form-control", "rows": 4, "placeholder": "Mô tả chi tiết sự cố..."}),
+        widget=forms.Textarea(
+            attrs={"class": "form-control", "rows": 4, "placeholder": "Mô tả chi tiết sự cố..."}
+        ),
     )
     attachment = forms.FileField(
         required=False,

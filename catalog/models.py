@@ -1,14 +1,13 @@
-
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
-
 # =====================================================
 # 1. USER PROFILE - HO SO VA PHAN QUYEN NGUOI DUNG
 # =====================================================
+
 
 class UserProfile(models.Model):
     ROLE_GUEST = "guest"
@@ -47,6 +46,7 @@ class UserProfile(models.Model):
 # 2. HAM XAC DINH VAI TRO NGUOI DUNG
 # =====================================================
 
+
 def get_user_role(user):
     if not user or not user.is_authenticated:
         return UserProfile.ROLE_GUEST
@@ -66,6 +66,7 @@ def get_user_role(user):
 # =====================================================
 # 3. SIGNAL TU DONG TAO USER PROFILE
 # =====================================================
+
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
 def create_or_save_user_profile(sender, instance, created, **kwargs):
@@ -101,6 +102,7 @@ def create_or_save_user_profile(sender, instance, created, **kwargs):
 # 4. CATEGORY - DANH MUC SU CO
 # =====================================================
 
+
 class Category(models.Model):
     name = models.CharField(
         max_length=100,
@@ -131,8 +133,8 @@ class Category(models.Model):
 # 5. TICKET - PHIEU YEU CAU HO TRO
 # =====================================================
 
-class Ticket(models.Model):
 
+class Ticket(models.Model):
     # Cac trang thai Ticket
     STATUS_OPEN = "OPEN"
     STATUS_IN_PROGRESS = "IN_PROGRESS"
@@ -270,6 +272,7 @@ class Ticket(models.Model):
 # 6. ATTACHMENT - FILE DINH KEM AN TOAN
 # =====================================================
 
+
 class Attachment(models.Model):
     ticket = models.ForeignKey(
         Ticket,
@@ -324,6 +327,7 @@ class Attachment(models.Model):
 # 7. COMMENT - BINH LUAN TRAO DOI TREN TICKET
 # =====================================================
 
+
 class Comment(models.Model):
     ticket = models.ForeignKey(
         Ticket,
@@ -363,6 +367,7 @@ class Comment(models.Model):
 # =====================================================
 # 7. EXPORT JOB - XUAT BAO CAO EXCEL CHAY NEN
 # =====================================================
+
 
 class ExportJob(models.Model):
     STATUS_PENDING = "PENDING"

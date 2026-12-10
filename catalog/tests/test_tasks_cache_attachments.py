@@ -18,10 +18,10 @@ from catalog.services import (
     invalidate_ticket_statistics,
 )
 from catalog.tasks import (
-    export_tickets_excel,
     notify_status_changed,
     remind_overdue_tickets,
 )
+
 from .factories import TicketFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -50,9 +50,7 @@ def test_assign_ticket_sends_email_notification_on_commit(
     assert mail.outbox[0].to == ["creator@ticketdesk.local"]
 
 
-def test_patch_ticket_status_triggers_email_notification(
-    api, django_capture_on_commit_callbacks
-):
+def test_patch_ticket_status_triggers_email_notification(api, django_capture_on_commit_callbacks):
     creator = UserFactory(email="owner@ticketdesk.local")
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
     ticket = TicketFactory(status=Ticket.STATUS_OPEN, created_by=creator)
@@ -85,9 +83,7 @@ def test_notify_status_changed_skips_when_creator_has_no_email():
 # =====================================================
 def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
     staff = UserFactory(role=UserProfile.ROLE_STAFF, email="staff@ticketdesk.local")
-    overdue_ticket = TicketFactory(
-        status=Ticket.STATUS_IN_PROGRESS, sla_hours=2, assignee=staff
-    )
+    overdue_ticket = TicketFactory(status=Ticket.STATUS_IN_PROGRESS, sla_hours=2, assignee=staff)
     Ticket.objects.filter(pk=overdue_ticket.pk).update(
         created_at=timezone.now() - timedelta(hours=5)
     )
@@ -96,9 +92,7 @@ def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
     TicketFactory(status=Ticket.STATUS_OPEN, sla_hours=10, assignee=staff)
 
     # Ticket da dong du qua han -> khong gui
-    closed_overdue = TicketFactory(
-        status=Ticket.STATUS_CLOSED, sla_hours=1, assignee=staff
-    )
+    closed_overdue = TicketFactory(status=Ticket.STATUS_CLOSED, sla_hours=1, assignee=staff)
     Ticket.objects.filter(pk=closed_overdue.pk).update(
         created_at=timezone.now() - timedelta(hours=5)
     )
@@ -114,9 +108,7 @@ def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
 # =====================================================
 # 3. XUAT BAO CAO EXCEL CHAY NEN & TAI VE
 # =====================================================
-def test_background_excel_export_api_generates_valid_xlsx(
-    api, django_capture_on_commit_callbacks
-):
+def test_background_excel_export_api_generates_valid_xlsx(api, django_capture_on_commit_callbacks):
     user = UserFactory(role=UserProfile.ROLE_STAFF)
     TicketFactory(title="Sự cố máy chủ kế toán")
     api.force_authenticate(user)
@@ -144,9 +136,7 @@ def test_background_excel_export_api_generates_valid_xlsx(
 
 def test_export_download_returns_409_while_job_is_pending(api):
     user = UserFactory()
-    pending_job = ExportJob.objects.create(
-        created_by=user, status=ExportJob.STATUS_PENDING
-    )
+    pending_job = ExportJob.objects.create(created_by=user, status=ExportJob.STATUS_PENDING)
     api.force_authenticate(user)
 
     resp = api.get(f"/api/v1/exports/{pending_job.pk}/download/")
@@ -216,9 +206,7 @@ def test_attachment_rejects_disallowed_extension_and_oversized_file(api):
     ticket = TicketFactory(created_by=user)
     api.force_authenticate(user)
 
-    bad_ext = SimpleUploadedFile(
-        "malware.exe", b"MZ...", content_type="application/octet-stream"
-    )
+    bad_ext = SimpleUploadedFile("malware.exe", b"MZ...", content_type="application/octet-stream")
     ext_resp = api.post(
         f"/api/v1/tickets/{ticket.id}/attachments/",
         {"file": bad_ext},
@@ -227,9 +215,7 @@ def test_attachment_rejects_disallowed_extension_and_oversized_file(api):
     assert ext_resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "file" in ext_resp.data["errors"]
 
-    too_big = SimpleUploadedFile(
-        "huge.png", b"x" * (5 * 1024 * 1024 + 1), content_type="image/png"
-    )
+    too_big = SimpleUploadedFile("huge.png", b"x" * (5 * 1024 * 1024 + 1), content_type="image/png")
     size_resp = api.post(
         f"/api/v1/tickets/{ticket.id}/attachments/",
         {"file": too_big},

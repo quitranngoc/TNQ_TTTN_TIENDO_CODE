@@ -1,3 +1,32 @@
+[project]
+name = "ticketdesk"
+version = "1.0.0"
+description = "Hệ thống quản lý phiếu yêu cầu hỗ trợ IT TicketDesk (Django + DRF + Celery + HTMX)"
+requires-python = ">=3.12"
+dependencies = [
+    "django>=6.1,<6.2",
+    "djangorestframework>=3.15",
+    "django-filter>=25.1",
+    "drf-spectacular>=0.28",
+    "psycopg2-binary>=2.9.10",
+    "celery>=5.5",
+    "redis>=5.2",
+    "openpyxl>=3.1.5",
+    "gunicorn>=23.0",
+    "whitenoise>=6.8",
+    "dj-database-url>=2.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-django>=4.9",
+    "pytest-cov>=6.0",
+    "factory-boy>=3.3.1",
+    "ruff>=0.9",
+    "django-debug-toolbar>=5.0",
+]
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings_test"
 python_files = ["test_*.py"]
@@ -12,3 +41,19 @@ omit = [
 
 [tool.coverage.report]
 show_missing = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = [
+    "catalog/migrations",
+    ".venv",
+    "__pycache__",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"config/settings_*.py" = ["F403", "F405"]

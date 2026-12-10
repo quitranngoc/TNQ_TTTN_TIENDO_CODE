@@ -1,6 +1,6 @@
-from django.contrib import admin
 from django.conf import settings
 from django.conf.urls.static import static
+from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -34,10 +34,9 @@ if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 if settings.DEBUG and "debug_toolbar" in settings.INSTALLED_APPS:
-    try:
-        import debug_toolbar
+    from importlib.util import find_spec
+
+    if find_spec("debug_toolbar") is not None:
         urlpatterns += [
             path("__debug__/", include("debug_toolbar.urls")),
         ]
-    except ImportError:
-        pass

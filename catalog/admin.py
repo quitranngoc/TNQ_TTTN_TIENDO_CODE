@@ -50,11 +50,7 @@ class UserAdmin(ManagerOnlyAdminMixin, BaseUserAdmin):
         if hasattr(obj, "profile"):
             return obj.profile.get_role_display()
 
-        return (
-            "Quản lý" if obj.is_superuser
-            else "Nhân viên hỗ trợ" if obj.is_staff
-            else "Khách"
-        )
+        return "Quản lý" if obj.is_superuser else "Nhân viên hỗ trợ" if obj.is_staff else "Khách"
 
     get_role.short_description = "Vai trò hệ thống"
 
