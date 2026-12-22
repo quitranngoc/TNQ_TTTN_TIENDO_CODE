@@ -5,13 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TicketDesk | Trung tâm điều hành</title>
 
-    <!-- Bootstrap 5 -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-
-    <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-
-    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <style>
@@ -304,7 +299,6 @@
 
 <body>
 
-<!-- SIDEBAR -->
 <div class="sidebar">
     <div class="brand">
         <i class="bi bi-headset"></i> TicketDesk
@@ -374,10 +368,8 @@
 </div>
 
 
-<!-- MAIN CONTENT -->
 <div class="main-content" id="top-section">
 
-    <!-- HEADER -->
     <div class="topbar">
         <div>
             <div class="page-title">TicketDesk Dashboard</div>
@@ -411,13 +403,11 @@
         </div>
     </div>
 
-    <!-- ALERT BANNER -->
     <div id="globalAlert" class="alert d-none alert-dismissible fade show mb-3" role="alert">
         <span id="globalAlertText"></span>
         <button type="button" class="btn-close" onclick="hideGlobalAlert()"></button>
     </div>
 
-    <!-- STATISTICS CARDS -->
     <div class="row g-3 mb-4">
 
         <div class="col-xl-3 col-md-6">
@@ -467,7 +457,6 @@
     </div>
 
 
-    <!-- CHARTS -->
     <div class="row g-3 mb-4" id="statistics-section">
 
         <div class="col-lg-6">
@@ -505,7 +494,6 @@
     </div>
 
 
-    <!-- TICKET TABLE -->
     <div class="content-card mb-4" id="ticket-section">
 
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-3">
@@ -595,7 +583,6 @@
     </div>
 
 
-    <!-- CATEGORY SECTION -->
     <div class="content-card mb-4" id="category-section">
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
             <div>
@@ -632,7 +619,6 @@
     </div>
 
 
-    <!-- QUICK ACCESS HUB -->
     <div class="content-card">
         <div class="section-title">Truy cập nhanh các phân hệ</div>
         <div class="section-description">
@@ -709,7 +695,6 @@
 </div>
 
 
-<!-- MODAL: DANG NHAP -->
 <div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -739,7 +724,6 @@
 </div>
 
 
-<!-- MODAL: DANG KY -->
 <div class="modal fade" id="registerModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -773,7 +757,6 @@
 </div>
 
 
-<!-- MODAL: TAO TICKET -->
 <div class="modal fade" id="createTicketModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
@@ -832,7 +815,6 @@
 </div>
 
 
-<!-- MODAL: THEM DANH MUC -->
 <div class="modal fade" id="createCategoryModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -862,7 +844,6 @@
 </div>
 
 
-<!-- Bootstrap 5 JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
 <script>
@@ -992,9 +973,6 @@ function showTableMessage(message) {
     `;
 }
 
-// =====================================================
-// XAC THUC NGUOI DUNG
-// =====================================================
 async function loadCurrentUser() {
     try {
         const response = await fetch(`${AUTH_API}/me/`, {
@@ -1131,9 +1109,6 @@ async function handleLogout() {
     }
 }
 
-// =====================================================
-// LOAD NHAN VIEN & DANH MUC
-// =====================================================
 async function loadEmployees() {
     try {
         const result = await fetchAPI(EMPLOYEE_API);
@@ -1230,9 +1205,6 @@ function populateCategorySelect() {
     });
 }
 
-// =====================================================
-// TAO TICKET & DANH MUC
-// =====================================================
 function openCreateTicketModal() {
     if (!currentUser) {
         showGlobalAlert("Vui lòng đăng nhập trước khi tạo Ticket mới.", "warning");
@@ -1327,9 +1299,6 @@ async function submitCreateCategory(event) {
     }
 }
 
-// =====================================================
-// CAP NHAT & XOA TICKET
-// =====================================================
 async function assignTicket(ticketId, assigneeId) {
     const select = document.getElementById(`assignee-${ticketId}`);
     const previousValue = select.dataset.previousValue;
@@ -1419,9 +1388,6 @@ async function deleteTicket(ticketId) {
     }
 }
 
-// =====================================================
-// XUAT BAO CAO EXCEL CHAY NEN (CELERY)
-// =====================================================
 async function exportTicketsExcel() {
     if (!currentUser) {
         showGlobalAlert("Vui lòng đăng nhập để xuất báo cáo Excel.", "warning");
@@ -1467,9 +1433,6 @@ async function exportTicketsExcel() {
     }
 }
 
-// =====================================================
-// LOAD THONG KE & BIEU DO
-// =====================================================
 async function loadDashboard() {
     try {
         const result = await fetchAPI(`${API}/statistics/`);
@@ -1557,9 +1520,6 @@ async function loadDashboard() {
     }
 }
 
-// =====================================================
-// LOAD DANH SACH TICKET
-// =====================================================
 async function loadTickets(filter = "all") {
     try {
         const params = new URLSearchParams();

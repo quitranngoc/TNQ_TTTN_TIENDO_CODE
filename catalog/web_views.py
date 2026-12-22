@@ -45,9 +45,6 @@ def _get_staff_users():
     )
 
 
-# =====================================================
-# MAN HINH 1: DANG NHAP / DANG KY / DANG XUAT
-# =====================================================
 def login_view(request):
     if request.user.is_authenticated:
         return redirect("tickets:list")
@@ -91,9 +88,6 @@ def logout_view(request):
     return redirect("web-login")
 
 
-# =====================================================
-# MAN HINH 2: TONG QUAN DASHBOARD (GRID + CHART + FETCH)
-# =====================================================
 @ensure_csrf_cookie
 def web_dashboard_view(request):
     recent_tickets = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
@@ -109,9 +103,6 @@ def web_dashboard_view(request):
     )
 
 
-# =====================================================
-# MAN HINH 3: DANH SACH TICKET + LOC / TIM KIEM HTMX
-# =====================================================
 class TicketListView(ListView):
     model = Ticket
     context_object_name = "tickets"
@@ -169,9 +160,6 @@ class TicketListView(ListView):
         return ["tickets/ticket_list.html"]
 
 
-# =====================================================
-# MAN HINH 4: TAO TICKET MOI
-# =====================================================
 @login_required(login_url="/login/")
 def ticket_create_view(request):
     form = TicketCreateForm(request.POST or None, request.FILES or None)
@@ -201,9 +189,6 @@ def ticket_create_view(request):
     return render(request, "tickets/ticket_form.html", {"form": form})
 
 
-# =====================================================
-# MAN HINH 5: CHI TIET TICKET + BINH LUAN & DINH KEM HTMX
-# =====================================================
 class TicketDetailView(DetailView):
     model = Ticket
     template_name = "tickets/ticket_detail.html"

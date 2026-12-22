@@ -165,7 +165,6 @@ def test_only_manager_can_assign_and_closed_ticket_is_blocked(api):
     open_ticket = TicketFactory(status=Ticket.STATUS_OPEN)
     closed_ticket = TicketFactory(status=Ticket.STATUS_CLOSED)
 
-    # Guest va Staff deu bi chan 403
     for non_manager in (guest, staff):
         api.force_authenticate(non_manager)
         resp = api.post(
@@ -175,7 +174,6 @@ def test_only_manager_can_assign_and_closed_ticket_is_blocked(api):
         )
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    # Manager phan cong thanh cong -> tu chuyen IN_PROGRESS
     api.force_authenticate(manager)
     ok_resp = api.post(
         f"/api/v1/tickets/{open_ticket.id}/assign/",
@@ -187,7 +185,6 @@ def test_only_manager_can_assign_and_closed_ticket_is_blocked(api):
     assert open_ticket.assignee == staff
     assert open_ticket.status == Ticket.STATUS_IN_PROGRESS
 
-    # Khong the phan cong Ticket da dong
     closed_resp = api.post(
         f"/api/v1/tickets/{closed_ticket.id}/assign/",
         {"assignee_id": staff.id},
@@ -244,16 +241,13 @@ def test_only_manager_can_manage_categories(api):
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
     manager = UserFactory(role=UserProfile.ROLE_MANAGER)
 
-    # Cong khai duoc xem
     assert api.get("/api/v1/categories/").status_code == status.HTTP_200_OK
 
-    # Guest & Staff bi chan 403
     for non_mgr in (guest, staff):
         api.force_authenticate(non_mgr)
         resp = api.post("/api/v1/categories/", {"name": "Danh mục cấm"}, format="json")
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    # Manager tao / sua / xoa thanh cong
     api.force_authenticate(manager)
     create_resp = api.post(
         "/api/v1/categories/",
@@ -274,9 +268,6 @@ def test_only_manager_can_manage_categories(api):
     assert not Category.objects.filter(pk=cat_id).exists()
 
 
-# =====================================================
-# 4. DASHBOARD & EMPLOYEES API
-# =====================================================
 def test_dashboard_statistics_and_ticket_list_endpoints(api):
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
     TicketFactory(status=Ticket.STATUS_OPEN, assignee=None)
