@@ -3,8 +3,7 @@ import time
 from django.contrib.auth import get_user_model, login, logout
 from django.db import connection
 from django.http import FileResponse, JsonResponse
-from django.shortcuts import get_object_or_404, render
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, permissions, status, views, viewsets
@@ -365,11 +364,6 @@ class DashboardTicketListView(views.APIView):
             },
             status=status.HTTP_200_OK,
         )
-
-
-@ensure_csrf_cookie
-def dashboard_page(request):
-    return render(request, "catalog/dashboard.html")
 
 
 class AssigneeListView(views.APIView):

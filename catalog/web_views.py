@@ -98,7 +98,6 @@ def web_dashboard_view(request):
         "tickets/dashboard.html",
         {
             "recent_tickets": recent_tickets,
-            "is_staff_or_manager": _is_staff_or_manager(request.user),
         },
     )
 
