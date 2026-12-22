@@ -14,7 +14,6 @@ from .views import (
     TicketExportDetailView,
     TicketExportDownloadView,
     TicketViewSet,
-    dashboard_page,
 )
 
 router = DefaultRouter()
@@ -26,7 +25,6 @@ urlpatterns = [
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/me/", MeView.as_view(), name="auth-me"),
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
-    path("dashboard/", dashboard_page, name="dashboard-page"),
     path(
         "dashboard/statistics/",
         DashboardStatisticsView.as_view(),
