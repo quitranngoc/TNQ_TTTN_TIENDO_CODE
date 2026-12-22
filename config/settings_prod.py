@@ -91,7 +91,6 @@ if _sentry_dsn:
         dsn=_sentry_dsn,
         environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
         traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
-        send_default_pii=False,
     )
 
 LOGGING = {
