@@ -54,7 +54,6 @@ class LoginView(views.APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data["user"]
 
-        # Dang nhap session va tao token
         login(request, user)
         token, _ = Token.objects.get_or_create(user=user)
 
@@ -78,9 +77,7 @@ class LogoutView(views.APIView):
 
     @extend_schema(tags=["Auth"], request=None, responses={200: None})
     def post(self, request):
-        # Thu hoi token
         Token.objects.filter(user=request.user).delete()
-        # Xoa session
         logout(request)
 
         return Response(
@@ -326,7 +323,6 @@ class DashboardTicketListView(views.APIView):
 
         processed = None
 
-        # Kiem tra tham so processed
         if processed_param is not None:
             if processed_param.lower() == "true":
                 processed = True
@@ -338,7 +334,6 @@ class DashboardTicketListView(views.APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Kiem tra tham so assignee
         assignee = None
 
         if assignee_param == "unassigned":
@@ -353,7 +348,6 @@ class DashboardTicketListView(views.APIView):
 
             assignee = int(assignee_param)
 
-        # Lay danh sach Ticket
         tickets = get_ticket_list(
             processed=processed,
             status=ticket_status,

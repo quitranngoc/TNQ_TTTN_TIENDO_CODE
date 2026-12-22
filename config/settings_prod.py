@@ -18,7 +18,6 @@ _csrf_origins = os.environ.get(
 )
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in _csrf_origins.split(",") if origin.strip()]
 
-# Ho tro DATABASE_URL (12-Factor) cho Docker Compose & build collectstatic
 if os.environ.get("DATABASE_URL"):
     DATABASES = {
         "default": dj_database_url.parse(
@@ -27,11 +26,9 @@ if os.environ.get("DATABASE_URL"):
         )
     }
 
-# Tat debug_toolbar o moi truong production
 INSTALLED_APPS = [app for app in INSTALLED_APPS if app != "debug_toolbar"]
 MIDDLEWARE = [mw for mw in MIDDLEWARE if mw != "debug_toolbar.middleware.DebugToolbarMiddleware"]
 
-# Them WhiteNoise ngay sau SecurityMiddleware de phuc vu static files
 if "whitenoise.middleware.WhiteNoiseMiddleware" not in MIDDLEWARE:
     security_idx = (
         MIDDLEWARE.index("django.middleware.security.SecurityMiddleware") + 1
@@ -50,7 +47,6 @@ STORAGES = {
     },
 }
 
-# 12-Factor: ghi toan bo log ra stdout de Docker / he thong giam sat thu thap
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

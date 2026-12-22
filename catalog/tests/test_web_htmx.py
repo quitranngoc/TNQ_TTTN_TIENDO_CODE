@@ -8,9 +8,6 @@ from .factories import CategoryFactory, TicketFactory, UserFactory
 pytestmark = pytest.mark.django_db
 
 
-# =====================================================
-# 1. MAN HINH 1: DANG NHAP / DANG KY / DANG XUAT
-# =====================================================
 def test_web_register_login_and_logout_flow(client):
     reg_resp = client.post(
         "/register/",
@@ -35,9 +32,6 @@ def test_web_register_login_and_logout_flow(client):
     assert ok_login.url == "/tickets/"
 
 
-# =====================================================
-# 2. MAN HINH 2: DASHBOARD (BASE.HTML + GRID + FETCH)
-# =====================================================
 def test_web_dashboard_renders_base_and_grid_layout(client):
     TicketFactory(title="Lỗi máy chủ email")
 
@@ -51,9 +45,6 @@ def test_web_dashboard_renders_base_and_grid_layout(client):
     assert "Lỗi máy chủ email" in html
 
 
-# =====================================================
-# 3. MAN HINH 3: DANH SACH TICKET + LOC / TIM KIEM HTMX
-# =====================================================
 def test_ticket_list_full_page_vs_htmx_partial_and_filters(client):
     cat_net = CategoryFactory(name="Mạng LAN")
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
@@ -71,12 +62,10 @@ def test_ticket_list_full_page_vs_htmx_partial_and_filters(client):
         assignee=staff,
     )
 
-    # Request thuong -> tra full template (co <nav>)
     full_resp = client.get("/tickets/")
     assert full_resp.status_code == 200
     assert "<nav" in full_resp.content.decode("utf-8")
 
-    # Request HTMX tim kiem + loc -> chi tra partial _table.html (khong co <nav>)
     hx_resp = client.get(
         f"/tickets/?q=WiFi&status=OPEN&category={cat_net.id}&priority=HIGH&assignee=unassigned",
         HTTP_HX_REQUEST="true",
@@ -88,11 +77,7 @@ def test_ticket_list_full_page_vs_htmx_partial_and_filters(client):
     assert "Cài đặt phần mềm kế toán" not in hx_html
 
 
-# =====================================================
-# 4. MAN HINH 4: TAO TICKET MOI + FILE DINH KEM
-# =====================================================
 def test_web_create_ticket_requires_login_and_saves_attachment_size(client):
-    # Chua dang nhap -> redirect /login/
     anon_resp = client.get("/tickets/new/")
     assert anon_resp.status_code == 302
     assert "/login/" in anon_resp.url
@@ -123,9 +108,6 @@ def test_web_create_ticket_requires_login_and_saves_attachment_size(client):
     assert att.size == len(b"PNGDATA12345")
 
 
-# =====================================================
-# 5. MAN HINH 5: CHI TIET TICKET + BINH LUAN & WORKFLOW HTMX
-# =====================================================
 def test_ticket_detail_htmx_comments_and_workflow_update(client):
     guest = UserFactory(role=UserProfile.ROLE_GUEST)
     staff = UserFactory(role=UserProfile.ROLE_STAFF)
@@ -136,7 +118,6 @@ def test_ticket_detail_htmx_comments_and_workflow_update(client):
     assert detail_resp.status_code == 200
     assert ticket.title in detail_resp.content.decode("utf-8")
 
-    # Guest gui binh luan bang HTMX
     client.force_login(guest)
     cmt_resp = client.post(
         f"/tickets/{ticket.pk}/comments/",
@@ -148,7 +129,6 @@ def test_ticket_detail_htmx_comments_and_workflow_update(client):
     assert "Nhờ IT kiểm tra sớm giúp em nhé!" in cmt_resp.content.decode("utf-8")
     assert "<nav" not in cmt_resp.content.decode("utf-8")
 
-    # Guest khong duoc doi trang thai / phan cong -> 403
     guest_wf = client.post(
         f"/tickets/{ticket.pk}/workflow/",
         {"status": Ticket.STATUS_RESOLVED, "assignee": staff.id},
@@ -156,7 +136,6 @@ def test_ticket_detail_htmx_comments_and_workflow_update(client):
     )
     assert guest_wf.status_code == 403
 
-    # Staff chi duoc doi trang thai, KHONG duoc phan cong (bi chan 403)
     client.force_login(staff)
     staff_assign_denied = client.post(
         f"/tickets/{ticket.pk}/workflow/",
@@ -175,7 +154,6 @@ def test_ticket_detail_htmx_comments_and_workflow_update(client):
     assert ticket.status == Ticket.STATUS_PENDING
     assert ticket.assignee is None
 
-    # Manager duoc phan cong qua HTMX -> 200
     client.force_login(manager)
     mgr_wf = client.post(
         f"/tickets/{ticket.pk}/workflow/",
@@ -187,7 +165,6 @@ def test_ticket_detail_htmx_comments_and_workflow_update(client):
     assert ticket.status == Ticket.STATUS_IN_PROGRESS
     assert ticket.assignee == staff
 
-    # Upload attachment tren trang chi tiet
     pdf_file = SimpleUploadedFile("guide.pdf", b"%PDF-1.4 ok", content_type="application/pdf")
     att_resp = client.post(
         f"/tickets/{ticket.pk}/attachments/",

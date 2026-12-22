@@ -128,7 +128,6 @@ class TicketSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
-        # Chi quan ly moi duoc phan cong Ticket
         if "assignee" in attrs:
             request = self.context.get("request")
 

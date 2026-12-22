@@ -4,10 +4,6 @@ from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
-# =====================================================
-# 1. USER PROFILE - HO SO VA PHAN QUYEN NGUOI DUNG
-# =====================================================
-
 
 class UserProfile(models.Model):
     ROLE_GUEST = "guest"
@@ -35,16 +31,12 @@ class UserProfile(models.Model):
     )
 
     class Meta:
+        db_table = "user_profile"
         verbose_name = "Ho so nguoi dung"
         verbose_name_plural = "Ho so nguoi dung"
 
     def __str__(self):
         return f"{self.user.username} ({self.get_role_display()})"
-
-
-# =====================================================
-# 2. HAM XAC DINH VAI TRO NGUOI DUNG
-# =====================================================
 
 
 def get_user_role(user):
@@ -61,11 +53,6 @@ def get_user_role(user):
         return UserProfile.ROLE_STAFF
 
     return UserProfile.ROLE_GUEST
-
-
-# =====================================================
-# 3. SIGNAL TU DONG TAO USER PROFILE
-# =====================================================
 
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
@@ -98,11 +85,6 @@ def create_or_save_user_profile(sender, instance, created, **kwargs):
             )
 
 
-# =====================================================
-# 4. CATEGORY - DANH MUC SU CO
-# =====================================================
-
-
 class Category(models.Model):
     name = models.CharField(
         max_length=100,
@@ -121,6 +103,7 @@ class Category(models.Model):
     )
 
     class Meta:
+        db_table = "category"
         verbose_name = "Danh muc su co"
         verbose_name_plural = "Danh muc su co"
         ordering = ["id"]
@@ -129,13 +112,7 @@ class Category(models.Model):
         return self.name
 
 
-# =====================================================
-# 5. TICKET - PHIEU YEU CAU HO TRO
-# =====================================================
-
-
 class Ticket(models.Model):
-    # Cac trang thai Ticket
     STATUS_OPEN = "OPEN"
     STATUS_IN_PROGRESS = "IN_PROGRESS"
     STATUS_PENDING = "PENDING"
@@ -150,7 +127,6 @@ class Ticket(models.Model):
         (STATUS_CLOSED, "Da dong"),
     ]
 
-    # Muc do uu tien
     PRIORITY_CHOICES = [
         ("LOW", "Thap"),
         ("MEDIUM", "Trung binh"),
@@ -158,7 +134,6 @@ class Ticket(models.Model):
         ("URGENT", "Khan cap"),
     ]
 
-    # Danh muc su co
     category = models.ForeignKey(
         Category,
         on_delete=models.PROTECT,
@@ -168,7 +143,6 @@ class Ticket(models.Model):
         verbose_name="Danh muc su co",
     )
 
-    # Thong tin yeu cau
     title = models.CharField(
         max_length=200,
         verbose_name="Tieu de yeu cau / su co",
@@ -185,14 +159,12 @@ class Ticket(models.Model):
         verbose_name="Mo ta chi tiet su co",
     )
 
-    # Thoi gian xu ly SLA
     sla_hours = models.PositiveIntegerField(
         null=True,
         blank=True,
         verbose_name="Thoi gian xu ly SLA (gio)",
     )
 
-    # Chi phi du kien
     estimated_cost = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -200,7 +172,6 @@ class Ticket(models.Model):
         verbose_name="Chi phi sua chua du kien (VND)",
     )
 
-    # Muc do uu tien
     priority = models.CharField(
         max_length=20,
         choices=PRIORITY_CHOICES,
@@ -208,7 +179,6 @@ class Ticket(models.Model):
         verbose_name="Muc do uu tien",
     )
 
-    # Trang thai Ticket
     status = models.CharField(
         max_length=20,
         choices=STATUS_CHOICES,
@@ -217,7 +187,6 @@ class Ticket(models.Model):
         verbose_name="Trang thai yeu cau",
     )
 
-    # Nhan vien duoc phan cong xu ly
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -227,13 +196,11 @@ class Ticket(models.Model):
         verbose_name="Nhan vien xu ly",
     )
 
-    # Trang thai hoat dong cu - giu lai de tuong thich
     is_active = models.BooleanField(
         default=True,
         verbose_name="Dang hoat dong",
     )
 
-    # Nguoi gui yeu cau
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -243,7 +210,6 @@ class Ticket(models.Model):
         verbose_name="Nguoi gui yeu cau",
     )
 
-    # Thoi gian
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name="Thoi gian tiep nhan",
@@ -255,6 +221,7 @@ class Ticket(models.Model):
     )
 
     class Meta:
+        db_table = "ticket"
         verbose_name = "Phieu yeu cau su co"
         verbose_name_plural = "Phieu yeu cau su co"
         ordering = ["id"]
@@ -266,11 +233,6 @@ class Ticket(models.Model):
 
     def __str__(self):
         return f"[{self.get_priority_display()}] {self.title}"
-
-
-# =====================================================
-# 6. ATTACHMENT - FILE DINH KEM AN TOAN
-# =====================================================
 
 
 class Attachment(models.Model):
@@ -307,6 +269,7 @@ class Attachment(models.Model):
     )
 
     class Meta:
+        db_table = "attachment"
         verbose_name = "Tep dinh kem"
         verbose_name_plural = "Tep dinh kem"
         ordering = ["-created_at"]
@@ -321,11 +284,6 @@ class Attachment(models.Model):
 
     def __str__(self):
         return f"Attachment #{self.pk} (Ticket #{self.ticket_id})"
-
-
-# =====================================================
-# 7. COMMENT - BINH LUAN TRAO DOI TREN TICKET
-# =====================================================
 
 
 class Comment(models.Model):
@@ -355,6 +313,7 @@ class Comment(models.Model):
     )
 
     class Meta:
+        db_table = "comment"
         verbose_name = "Binh luan Ticket"
         verbose_name_plural = "Binh luan Ticket"
         ordering = ["created_at"]
@@ -362,11 +321,6 @@ class Comment(models.Model):
     def __str__(self):
         author_name = self.author.username if self.author else "An danh"
         return f"Comment #{self.pk} by {author_name} on Ticket #{self.ticket_id}"
-
-
-# =====================================================
-# 7. EXPORT JOB - XUAT BAO CAO EXCEL CHAY NEN
-# =====================================================
 
 
 class ExportJob(models.Model):
@@ -423,6 +377,7 @@ class ExportJob(models.Model):
     )
 
     class Meta:
+        db_table = "export_job"
         verbose_name = "Tac vu xuat bao cao"
         verbose_name_plural = "Tac vu xuat bao cao"
         ordering = ["-created_at"]

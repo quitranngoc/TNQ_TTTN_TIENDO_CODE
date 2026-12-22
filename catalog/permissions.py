@@ -42,11 +42,9 @@ class TicketPermission(permissions.BasePermission):
         role = get_user_role(request.user)
 
         if request.method == "POST":
-            # Khach, nhan vien va quan ly deu duoc gui ticket
             return True
 
         if request.method in ["PUT", "PATCH"]:
-            # Chi nhan vien ho tro va quan ly duoc cap nhat tien do xu ly
             return (
                 role in [UserProfile.ROLE_STAFF, UserProfile.ROLE_MANAGER]
                 or request.user.is_staff
@@ -54,7 +52,6 @@ class TicketPermission(permissions.BasePermission):
             )
 
         if request.method == "DELETE":
-            # Chi quan ly duoc phep xoa ticket
             return role == UserProfile.ROLE_MANAGER or request.user.is_superuser
 
         return False

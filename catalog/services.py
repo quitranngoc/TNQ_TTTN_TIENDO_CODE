@@ -110,19 +110,16 @@ def create_export_job(created_by=None) -> ExportJob:
 
 
 def compute_ticket_statistics() -> dict:
-    # 1. Thong ke tong quan bang aggregate()
     overview = Ticket.objects.aggregate(
         total_tickets=Count("id"),
         total_cost=Sum("estimated_cost"),
         average_cost=Avg("estimated_cost"),
     )
 
-    # 2. Thong ke ticket theo trang thai bang annotate()
     status_statistics = (
         Ticket.objects.values("status").annotate(total=Count("id")).order_by("status")
     )
 
-    # 3. Thong ke ticket theo nguoi xu ly bang annotate()
     assignee_statistics = (
         Ticket.objects.values("assignee__username", "assignee__first_name", "assignee__last_name")
         .annotate(total=Count("id"))
@@ -173,17 +170,14 @@ def get_ticket_list(processed=None, status=None, assignee=None):
         "-created_at"
     )
 
-    # Loc theo trang thai xu ly
     if processed is True:
         tickets = tickets.filter(status__in=["RESOLVED", "CLOSED"])
     elif processed is False:
         tickets = tickets.exclude(status__in=["RESOLVED", "CLOSED"])
 
-    # Loc theo trang thai Ticket
     if status:
         tickets = tickets.filter(status=status)
 
-    # Loc theo nguoi phu trach
     if assignee == "unassigned":
         tickets = tickets.filter(assignee__isnull=True)
     elif assignee:
