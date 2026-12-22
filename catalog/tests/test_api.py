@@ -310,3 +310,10 @@ def test_dashboard_page_renders_html(api):
 
     assert resp.status_code == status.HTTP_200_OK
     assert "TicketDesk" in resp.content.decode("utf-8")
+
+
+def test_healthz_endpoint_returns_ok(api):
+    resp = api.get("/healthz/")
+
+    assert resp.status_code == status.HTTP_200_OK
+    assert resp.json() == {"status": "ok", "database": "ok"}

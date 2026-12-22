@@ -15,6 +15,7 @@ dependencies = [
     "gunicorn>=23.0",
     "whitenoise>=6.8",
     "dj-database-url>=2.3",
+    "sentry-sdk>=2.20",
 ]
 
 [dependency-groups]

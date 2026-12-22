@@ -1,0 +1,38 @@
+databases:
+  - name: ticketdesk-db
+    databaseName: ticketdesk
+    user: ticketdesk
+    plan: free
+    region: singapore
+
+services:
+  - type: web
+    name: ticketdesk
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: Develop
+    healthCheckPath: /healthz/
+    envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings_prod
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_HTTPS_ENABLED
+        value: "True"
+      - key: USE_REDIS_CACHE
+        value: "False"
+      - key: CELERY_TASK_ALWAYS_EAGER
+        value: "True"
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ticketdesk-db
+          property: connectionString
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
