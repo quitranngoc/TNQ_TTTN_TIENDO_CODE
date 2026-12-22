@@ -7,6 +7,7 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
+from catalog.views import healthz
 from catalog.web_views import (
     login_view,
     logout_view,
@@ -15,6 +16,7 @@ from catalog.web_views import (
 )
 
 urlpatterns = [
+    path("healthz/", healthz, name="healthz"),
     path("", web_dashboard_view, name="home"),
     path("dashboard/", web_dashboard_view, name="dashboard"),
     path("login/", login_view, name="web-login"),
