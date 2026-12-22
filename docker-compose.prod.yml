@@ -1,0 +1,91 @@
+services:
+  web:
+    image: ${TICKETDESK_IMAGE:-ghcr.io/quitranngoc/tnq_tttn_tiendo_code:latest}
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py collectstatic --noinput --settings=config.settings_prod &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers ${WEB_CONCURRENCY:-3}"
+    env_file:
+      - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings_prod
+      DJANGO_HTTPS_ENABLED: "True"
+      REDIS_URL: redis://redis:6379/0
+      REDIS_CACHE_URL: redis://redis:6379/1
+      USE_REDIS_CACHE: "True"
+      CELERY_TASK_ALWAYS_EAGER: "False"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - static_data:/app/staticfiles
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    image: ${TICKETDESK_IMAGE:-ghcr.io/quitranngoc/tnq_tttn_tiendo_code:latest}
+    restart: unless-stopped
+    command: celery -A config worker -l info
+    env_file:
+      - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings_prod
+      REDIS_URL: redis://redis:6379/0
+      REDIS_CACHE_URL: redis://redis:6379/1
+      USE_REDIS_CACHE: "True"
+      CELERY_TASK_ALWAYS_EAGER: "False"
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    image: ${TICKETDESK_IMAGE:-ghcr.io/quitranngoc/tnq_tttn_tiendo_code:latest}
+    restart: unless-stopped
+    command: celery -A config beat -l info
+    env_file:
+      - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings_prod
+      REDIS_URL: redis://redis:6379/0
+      REDIS_CACHE_URL: redis://redis:6379/1
+      USE_REDIS_CACHE: "True"
+      CELERY_TASK_ALWAYS_EAGER: "False"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ticketdesk}
+      POSTGRES_USER: ${DB_USER:-ticketdesk}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ticketdesk} -d ${DB_NAME:-ticketdesk}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  static_data:
+  media_data:
