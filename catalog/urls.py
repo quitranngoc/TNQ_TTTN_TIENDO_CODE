@@ -1,5 +1,10 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+    TokenVerifyView,
+)
 
 from .views import (
     AssigneeListView,
@@ -25,6 +30,9 @@ urlpatterns = [
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/me/", MeView.as_view(), name="auth-me"),
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
+    path("auth/jwt/token/", TokenObtainPairView.as_view(), name="jwt-token-obtain"),
+    path("auth/jwt/refresh/", TokenRefreshView.as_view(), name="jwt-token-refresh"),
+    path("auth/jwt/verify/", TokenVerifyView.as_view(), name="jwt-token-verify"),
     path(
         "dashboard/statistics/",
         DashboardStatisticsView.as_view(),
@@ -46,12 +54,12 @@ urlpatterns = [
         name="ticket-export-create",
     ),
     path(
-        "exports/<int:job_id>/",
+        "exports/<uuid:job_id>/",
         TicketExportDetailView.as_view(),
         name="ticket-export-detail",
     ),
     path(
-        "exports/<int:job_id>/download/",
+        "exports/<uuid:job_id>/download/",
         TicketExportDownloadView.as_view(),
         name="ticket-export-download",
     ),

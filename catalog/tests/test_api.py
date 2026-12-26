@@ -1,8 +1,13 @@
+from datetime import timedelta
+
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from catalog.models import Category, Ticket, UserProfile
+from catalog.models import Category, Ticket, TicketHistory
+from catalog.models import User as CatalogUser
 
 from .factories import CategoryFactory, TicketFactory, UserFactory
 
@@ -14,49 +19,35 @@ def api():
     return APIClient()
 
 
-def test_register_guest_user_returns_token(api):
+def test_register_api_is_admin_only_and_blocks_self_registration(api):
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
     payload = {
-        "username": "newguest",
-        "password": "GuestPassword123!",
-        "email": "guest@company.com",
-        "role": UserProfile.ROLE_GUEST,
+        "username": "newinternal",
+        "password": "InternalPassword123!",
+        "email": "internal@company.com",
+        "role": CatalogUser.ROLE_SUPPORT,
     }
 
-    resp = api.post("/api/v1/auth/register/", payload, format="json")
+    assert (
+        api.post("/api/v1/auth/register/", payload, format="json").status_code
+        == status.HTTP_401_UNAUTHORIZED
+    )
+    for non_admin in (employee, support):
+        api.force_authenticate(non_admin)
+        assert (
+            api.post("/api/v1/auth/register/", payload, format="json").status_code
+            == status.HTTP_403_FORBIDDEN
+        )
 
+    api.force_authenticate(admin_user)
+    resp = api.post("/api/v1/auth/register/", payload, format="json")
     assert resp.status_code == status.HTTP_201_CREATED
     assert resp.data["success"] is True
-    assert "token" in resp.data
-    assert resp.data["user"]["role"] == UserProfile.ROLE_GUEST
-
-
-def test_register_ignores_privileged_role_and_forces_guest(api):
-    staff_resp = api.post(
-        "/api/v1/auth/register/",
-        {
-            "username": "reg_staff_attempt",
-            "password": "Password123!",
-            "role": UserProfile.ROLE_STAFF,
-        },
-        format="json",
-    )
-    mgr_resp = api.post(
-        "/api/v1/auth/register/",
-        {
-            "username": "reg_manager_attempt",
-            "password": "Password123!",
-            "role": UserProfile.ROLE_MANAGER,
-        },
-        format="json",
-    )
-
-    assert staff_resp.status_code == status.HTTP_201_CREATED
-    assert staff_resp.data["user"]["role"] == UserProfile.ROLE_GUEST
-    assert staff_resp.data["user"]["is_staff"] is False
-    assert mgr_resp.status_code == status.HTTP_201_CREATED
-    assert mgr_resp.data["user"]["role"] == UserProfile.ROLE_GUEST
-    assert mgr_resp.data["user"]["is_staff"] is False
-    assert mgr_resp.data["user"]["is_superuser"] is False
+    assert "access" in resp.data
+    assert "refresh" in resp.data
+    assert resp.data["user"]["role"] == CatalogUser.ROLE_SUPPORT
 
 
 def test_login_me_and_logout_flow(api):
@@ -68,9 +59,10 @@ def test_login_me_and_logout_flow(api):
         format="json",
     )
     assert login_resp.status_code == status.HTTP_200_OK
-    token = login_resp.data["token"]
+    access_token = login_resp.data["access"]
+    assert "refresh" in login_resp.data
 
-    api.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+    api.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
     me_resp = api.get("/api/v1/auth/me/")
     assert me_resp.status_code == status.HTTP_200_OK
     assert me_resp.data["user"]["username"] == user.username
@@ -80,17 +72,30 @@ def test_login_me_and_logout_flow(api):
     assert logout_resp.data["success"] is True
 
 
-def test_login_invalid_credentials_returns_400(api):
+def test_login_invalid_credentials_returns_unified_error_message(api):
     UserFactory(username="wrongpass_user", password="Password123!")
+    UserFactory(username="locked_user", password="Password123!", is_active=False)
 
-    resp = api.post(
+    wrong_pass = api.post(
         "/api/v1/auth/login/",
         {"username": "wrongpass_user", "password": "WrongPassword!"},
         format="json",
     )
+    wrong_user = api.post(
+        "/api/v1/auth/login/",
+        {"username": "nonexistent_user", "password": "Password123!"},
+        format="json",
+    )
+    locked = api.post(
+        "/api/v1/auth/login/",
+        {"username": "locked_user", "password": "Password123!"},
+        format="json",
+    )
 
-    assert resp.status_code == status.HTTP_400_BAD_REQUEST
-    assert resp.data["success"] is False
+    for resp in (wrong_pass, wrong_user, locked):
+        assert resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert resp.data["success"] is False
+        assert "Tài khoản hoặc mật khẩu không chính xác." in str(resp.data["errors"])
 
 
 def test_create_ticket_requires_login(api):
@@ -99,105 +104,144 @@ def test_create_ticket_requires_login(api):
     assert resp.status_code in [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN]
 
 
-def test_guest_can_create_but_cannot_update_or_delete_ticket(api):
-    guest = UserFactory(role=UserProfile.ROLE_GUEST)
+def test_employee_can_create_and_delete_own_open_unassigned_ticket_only(api):
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    other_employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     category = CategoryFactory()
-    ticket = TicketFactory(created_by=guest, category=category)
-    api.force_authenticate(guest)
+    own_open_unassigned = TicketFactory(
+        created_by=employee, category=category, status=Ticket.STATUS_OPEN, assignee=None
+    )
+    own_assigned = TicketFactory(
+        created_by=employee, category=category, status=Ticket.STATUS_OPEN, assignee=support
+    )
+    own_in_progress = TicketFactory(
+        created_by=employee,
+        category=category,
+        status=Ticket.STATUS_IN_PROGRESS,
+        assignee=None,
+    )
+    other_ticket = TicketFactory(
+        created_by=other_employee, category=category, status=Ticket.STATUS_OPEN, assignee=None
+    )
+    api.force_authenticate(employee)
 
     create_resp = api.post(
         "/api/v1/tickets/",
-        {"title": "Lỗi WiFi phòng họp", "category": category.id},
+        {"title": "Lỗi WiFi phòng họp", "category": str(category.id)},
         format="json",
     )
     patch_resp = api.patch(
-        f"/api/v1/tickets/{ticket.id}/", {"status": Ticket.STATUS_CLOSED}, format="json"
+        f"/api/v1/tickets/{own_open_unassigned.id}/",
+        {"status": Ticket.STATUS_CLOSED},
+        format="json",
     )
-    delete_resp = api.delete(f"/api/v1/tickets/{ticket.id}/")
 
     assert create_resp.status_code == status.HTTP_201_CREATED
     assert patch_resp.status_code == status.HTTP_403_FORBIDDEN
-    assert delete_resp.status_code == status.HTTP_403_FORBIDDEN
+
+    assert (
+        api.delete(f"/api/v1/tickets/{own_assigned.id}/").status_code == status.HTTP_403_FORBIDDEN
+    )
+    assert (
+        api.delete(f"/api/v1/tickets/{own_in_progress.id}/").status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+    assert (
+        api.delete(f"/api/v1/tickets/{other_ticket.id}/").status_code == status.HTTP_403_FORBIDDEN
+    )
+
+    delete_own_resp = api.delete(f"/api/v1/tickets/{own_open_unassigned.id}/")
+    assert delete_own_resp.status_code == status.HTTP_204_NO_CONTENT
+    assert not Ticket.objects.filter(pk=own_open_unassigned.pk).exists()
 
 
-def test_staff_can_update_cost_but_cannot_assign_or_delete_ticket(api):
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
-    ticket = TicketFactory(status=Ticket.STATUS_OPEN)
-    api.force_authenticate(staff)
+def test_support_can_update_assigned_ticket_but_cannot_assign_or_delete_ticket(api):
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    other_support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    ticket = TicketFactory(status=Ticket.STATUS_OPEN, assignee=support)
+    other_ticket = TicketFactory(status=Ticket.STATUS_IN_PROGRESS, assignee=other_support)
+    api.force_authenticate(support)
 
-    patch_cost = api.patch(
+    patch_ok = api.patch(
         f"/api/v1/tickets/{ticket.id}/",
-        {"estimated_cost": "150000.00", "status": Ticket.STATUS_IN_PROGRESS},
+        {"sla_hours": 8, "status": Ticket.STATUS_IN_PROGRESS},
+        format="json",
+    )
+    patch_other = api.patch(
+        f"/api/v1/tickets/{other_ticket.id}/",
+        {"status": Ticket.STATUS_RESOLVED},
         format="json",
     )
     patch_assign = api.patch(
         f"/api/v1/tickets/{ticket.id}/",
-        {"assignee": staff.id},
+        {"assignee": str(support.id)},
         format="json",
     )
     delete_resp = api.delete(f"/api/v1/tickets/{ticket.id}/")
 
-    assert patch_cost.status_code == status.HTTP_200_OK
+    assert patch_ok.status_code == status.HTTP_200_OK
     ticket.refresh_from_db()
-    assert str(ticket.estimated_cost) == "150000.00"
+    assert ticket.sla_hours == 8
     assert ticket.status == Ticket.STATUS_IN_PROGRESS
+    assert patch_other.status_code == status.HTTP_403_FORBIDDEN
     assert patch_assign.status_code == status.HTTP_400_BAD_REQUEST
     assert "assignee" in patch_assign.data["errors"]
     assert delete_resp.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_manager_cannot_assign_ticket_to_guest_via_patch(api):
-    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
-    guest = UserFactory(role=UserProfile.ROLE_GUEST)
+def test_admin_cannot_assign_ticket_to_employee_via_patch(api):
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
     ticket = TicketFactory()
-    api.force_authenticate(manager)
+    api.force_authenticate(admin_user)
 
-    resp = api.patch(f"/api/v1/tickets/{ticket.id}/", {"assignee": guest.id}, format="json")
+    resp = api.patch(f"/api/v1/tickets/{ticket.id}/", {"assignee": str(employee.id)}, format="json")
 
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "assignee" in resp.data["errors"]
 
 
-def test_only_manager_can_assign_and_closed_ticket_is_blocked(api):
-    guest = UserFactory(role=UserProfile.ROLE_GUEST)
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
-    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
+def test_only_admin_can_assign_and_closed_ticket_is_blocked(api):
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
     open_ticket = TicketFactory(status=Ticket.STATUS_OPEN)
     closed_ticket = TicketFactory(status=Ticket.STATUS_CLOSED)
 
-    for non_manager in (guest, staff):
-        api.force_authenticate(non_manager)
+    for non_admin in (employee, support):
+        api.force_authenticate(non_admin)
         resp = api.post(
             f"/api/v1/tickets/{open_ticket.id}/assign/",
-            {"assignee_id": staff.id},
+            {"assignee_id": str(support.id)},
             format="json",
         )
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    api.force_authenticate(manager)
+    api.force_authenticate(admin_user)
     ok_resp = api.post(
         f"/api/v1/tickets/{open_ticket.id}/assign/",
-        {"assignee_id": staff.id},
+        {"assignee_id": str(support.id)},
         format="json",
     )
     assert ok_resp.status_code == status.HTTP_200_OK
     open_ticket.refresh_from_db()
-    assert open_ticket.assignee == staff
+    assert open_ticket.assignee == support
     assert open_ticket.status == Ticket.STATUS_IN_PROGRESS
 
     closed_resp = api.post(
         f"/api/v1/tickets/{closed_ticket.id}/assign/",
-        {"assignee_id": staff.id},
+        {"assignee_id": str(support.id)},
         format="json",
     )
     assert closed_resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "assignee" in closed_resp.data["errors"]
 
 
-def test_manager_can_delete_ticket(api):
-    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
+def test_admin_can_delete_ticket(api):
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
     ticket = TicketFactory()
-    api.force_authenticate(manager)
+    api.force_authenticate(admin_user)
 
     resp = api.delete(f"/api/v1/tickets/{ticket.id}/")
 
@@ -205,28 +249,32 @@ def test_manager_can_delete_ticket(api):
     assert not Ticket.objects.filter(pk=ticket.pk).exists()
 
 
-def test_create_ticket_validation_rejects_negative_cost_and_missing_title(api):
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
-    api.force_authenticate(staff)
+def test_create_ticket_validation_rejects_invalid_sla_and_missing_title(api):
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    api.force_authenticate(support)
 
-    neg_resp = api.post(
+    bad_sla_resp = api.post(
         "/api/v1/tickets/",
-        {"title": "Thay card mạng", "estimated_cost": "-100000"},
+        {"title": "Thay card mạng", "sla_hours": 0},
         format="json",
     )
-    no_title_resp = api.post("/api/v1/tickets/", {"estimated_cost": "100000"}, format="json")
+    no_title_resp = api.post("/api/v1/tickets/", {"sla_hours": 4}, format="json")
 
-    assert neg_resp.status_code == status.HTTP_400_BAD_REQUEST
-    assert "estimated_cost" in neg_resp.data["errors"]
+    assert bad_sla_resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "sla_hours" in bad_sla_resp.data["errors"]
     assert no_title_resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "title" in no_title_resp.data["errors"]
 
 
 def test_list_filter_and_search_tickets(api):
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     cat = CategoryFactory(name="Thiết bị văn phòng")
     TicketFactory(title="Máy in tầng 3 bị kẹt giấy", category=cat, priority="HIGH")
     TicketFactory(title="Cài đặt phần mềm kế toán", priority="LOW")
 
+    assert api.get("/api/v1/tickets/").status_code == status.HTTP_401_UNAUTHORIZED
+
+    api.force_authenticate(support)
     search_resp = api.get("/api/v1/tickets/?search=kẹt+giấy")
     filter_resp = api.get(f"/api/v1/tickets/?category={cat.id}&priority=HIGH")
 
@@ -236,19 +284,22 @@ def test_list_filter_and_search_tickets(api):
     assert filter_resp.data["count"] == 1
 
 
-def test_only_manager_can_manage_categories(api):
-    guest = UserFactory(role=UserProfile.ROLE_GUEST)
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
-    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
+def test_only_admin_can_manage_categories(api):
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
 
+    assert api.get("/api/v1/categories/").status_code == status.HTTP_401_UNAUTHORIZED
+
+    api.force_authenticate(employee)
     assert api.get("/api/v1/categories/").status_code == status.HTTP_200_OK
 
-    for non_mgr in (guest, staff):
-        api.force_authenticate(non_mgr)
+    for non_admin in (employee, support):
+        api.force_authenticate(non_admin)
         resp = api.post("/api/v1/categories/", {"name": "Danh mục cấm"}, format="json")
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    api.force_authenticate(manager)
+    api.force_authenticate(admin_user)
     create_resp = api.post(
         "/api/v1/categories/",
         {"name": "An toàn thông tin", "description": "Sự cố bảo mật"},
@@ -269,16 +320,23 @@ def test_only_manager_can_manage_categories(api):
 
 
 def test_dashboard_statistics_and_ticket_list_endpoints(api):
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     TicketFactory(status=Ticket.STATUS_OPEN, assignee=None)
-    TicketFactory(status=Ticket.STATUS_RESOLVED, assignee=staff)
+    TicketFactory(status=Ticket.STATUS_RESOLVED, assignee=support)
 
+    assert api.get("/api/v1/dashboard/statistics/").status_code == status.HTTP_401_UNAUTHORIZED
+    api.force_authenticate(employee)
+    assert api.get("/api/v1/dashboard/statistics/").status_code == status.HTTP_403_FORBIDDEN
+    assert api.get("/api/v1/dashboard/tickets/").status_code == status.HTTP_403_FORBIDDEN
+
+    api.force_authenticate(support)
     stats_resp = api.get("/api/v1/dashboard/statistics/")
     all_resp = api.get("/api/v1/dashboard/tickets/")
     processed_resp = api.get("/api/v1/dashboard/tickets/?processed=true")
     unprocessed_resp = api.get("/api/v1/dashboard/tickets/?processed=false")
     unassigned_resp = api.get("/api/v1/dashboard/tickets/?assignee=unassigned")
-    by_staff_resp = api.get(f"/api/v1/dashboard/tickets/?assignee={staff.id}")
+    by_support_resp = api.get(f"/api/v1/dashboard/tickets/?assignee={support.id}")
     bad_processed_resp = api.get("/api/v1/dashboard/tickets/?processed=maybe")
     bad_assignee_resp = api.get("/api/v1/dashboard/tickets/?assignee=abc")
 
@@ -288,26 +346,36 @@ def test_dashboard_statistics_and_ticket_list_endpoints(api):
     assert processed_resp.data["count"] == 1
     assert unprocessed_resp.data["count"] == 1
     assert unassigned_resp.data["count"] == 1
-    assert by_staff_resp.data["count"] == 1
+    assert by_support_resp.data["count"] == 1
     assert bad_processed_resp.status_code == status.HTTP_400_BAD_REQUEST
     assert bad_assignee_resp.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def test_employees_endpoint_returns_only_staff_and_manager(api):
-    UserFactory(role=UserProfile.ROLE_GUEST)
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
-    manager = UserFactory(role=UserProfile.ROLE_MANAGER)
+def test_employees_endpoint_returns_only_support_and_admin(api):
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
 
+    assert api.get("/api/v1/employees/").status_code == status.HTTP_401_UNAUTHORIZED
+    api.force_authenticate(employee)
+    assert api.get("/api/v1/employees/").status_code == status.HTTP_403_FORBIDDEN
+
+    api.force_authenticate(support)
     resp = api.get("/api/v1/employees/")
 
     assert resp.status_code == status.HTTP_200_OK
     returned_ids = {emp["id"] for emp in resp.data["employees"]}
-    assert returned_ids == {staff.id, manager.id}
+    assert returned_ids == {str(support.id), str(admin_user.id)}
 
 
 def test_dashboard_page_renders_html(api):
-    resp = api.get("/")
+    anon_resp = api.get("/")
+    assert anon_resp.status_code == status.HTTP_302_FOUND
+    assert "/login/" in anon_resp.url
 
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    api.force_login(support)
+    resp = api.get("/")
     assert resp.status_code == status.HTTP_200_OK
     assert "TicketDesk" in resp.content.decode("utf-8")
 
@@ -317,3 +385,153 @@ def test_healthz_endpoint_returns_ok(api):
 
     assert resp.status_code == status.HTTP_200_OK
     assert resp.json() == {"status": "ok", "database": "ok"}
+
+
+def test_jwt_token_obtain_me_refresh_and_verify_flow(api):
+    user = UserFactory(username="jwtuser", password="JwtPassword123!")
+
+    token_resp = api.post(
+        "/api/v1/auth/jwt/token/",
+        {"username": "jwtuser", "password": "JwtPassword123!"},
+        format="json",
+    )
+    assert token_resp.status_code == status.HTTP_200_OK
+    access = token_resp.data["access"]
+    refresh = token_resp.data["refresh"]
+
+    api.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+    me_resp = api.get("/api/v1/auth/me/")
+    assert me_resp.status_code == status.HTTP_200_OK
+    assert me_resp.data["user"]["username"] == user.username
+
+    verify_resp = api.post("/api/v1/auth/jwt/verify/", {"token": access}, format="json")
+    assert verify_resp.status_code == status.HTTP_200_OK
+
+    refresh_resp = api.post("/api/v1/auth/jwt/refresh/", {"refresh": refresh}, format="json")
+    assert refresh_resp.status_code == status.HTTP_200_OK
+    assert "access" in refresh_resp.data
+
+
+def test_ticket_history_api_records_lifecycle_events(api):
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    api.force_authenticate(admin_user)
+
+    create_resp = api.post("/api/v1/tickets/", {"title": "Lỗi VPN công ty"}, format="json")
+    assert create_resp.status_code == status.HTTP_201_CREATED
+    ticket_id = create_resp.data["id"]
+
+    assign_resp = api.post(
+        f"/api/v1/tickets/{ticket_id}/assign/", {"assignee_id": str(support.id)}, format="json"
+    )
+    assert assign_resp.status_code == status.HTTP_200_OK
+
+    patch_resp = api.patch(
+        f"/api/v1/tickets/{ticket_id}/", {"status": Ticket.STATUS_RESOLVED}, format="json"
+    )
+    assert patch_resp.status_code == status.HTTP_200_OK
+
+    sample = SimpleUploadedFile("vpn.png", b"PNG123", content_type="image/png")
+    att_resp = api.post(
+        f"/api/v1/tickets/{ticket_id}/attachments/", {"file": sample}, format="multipart"
+    )
+    assert att_resp.status_code == status.HTTP_201_CREATED
+
+    hist_resp = api.get(f"/api/v1/tickets/{ticket_id}/history/")
+    assert hist_resp.status_code == status.HTTP_200_OK
+    actions = {item["action"] for item in hist_resp.data}
+    assert TicketHistory.ACTION_CREATED in actions
+    assert TicketHistory.ACTION_ASSIGNED in actions
+    assert TicketHistory.ACTION_STATUS_CHANGED in actions
+    assert TicketHistory.ACTION_ATTACHMENT_ADDED in actions
+
+
+def test_dashboard_statistics_includes_sla_metrics(api):
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    overdue = TicketFactory(status=Ticket.STATUS_OPEN, sla_hours=2)
+    Ticket.objects.filter(pk=overdue.pk).update(created_at=timezone.now() - timedelta(hours=5))
+    TicketFactory(status=Ticket.STATUS_OPEN, sla_hours=6)
+
+    api.force_authenticate(support)
+    resp = api.get("/api/v1/dashboard/statistics/")
+    assert resp.status_code == status.HTTP_200_OK
+    sla = resp.data["statistics"]["sla"]
+    assert sla["total_with_sla"] == 2
+    assert sla["overdue_count"] == 1
+    assert sla["on_time_count"] == 1
+    assert sla["on_time_rate"] == 50.0
+    assert sla["avg_sla_hours"] == 4.0
+
+
+def test_strict_employee_isolation_and_closed_ticket_lock_api(api):
+    emp1 = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    emp2 = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    own_ticket = TicketFactory(
+        title="Phiếu nhân viên 1", created_by=emp1, status=Ticket.STATUS_OPEN
+    )
+    other_ticket = TicketFactory(
+        title="Phiếu nhân viên 2", created_by=emp2, status=Ticket.STATUS_OPEN
+    )
+    closed_ticket = TicketFactory(
+        title="Phiếu đã đóng", created_by=emp1, assignee=support, status=Ticket.STATUS_CLOSED
+    )
+
+    api.force_authenticate(emp1)
+    list_resp = api.get("/api/v1/tickets/")
+    assert list_resp.status_code == status.HTTP_200_OK
+    returned_ids = {item["id"] for item in list_resp.data["results"]}
+    assert str(own_ticket.id) in returned_ids
+    assert str(other_ticket.id) not in returned_ids
+
+    assert api.get(f"/api/v1/tickets/{other_ticket.id}/").status_code == status.HTTP_403_FORBIDDEN
+    assert (
+        api.get(f"/api/v1/tickets/{other_ticket.id}/history/").status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+    assert api.post("/api/v1/exports/tickets/").status_code == status.HTTP_403_FORBIDDEN
+
+    create_resp = api.post(
+        "/api/v1/tickets/",
+        {"title": "Nhân viên tạo có SLA giả", "sla_hours": 1},
+        format="json",
+    )
+    assert create_resp.status_code == status.HTTP_201_CREATED
+    assert create_resp.data["sla_hours"] is None
+
+    assert (
+        api.patch(
+            f"/api/v1/tickets/{own_ticket.id}/",
+            {"sla_hours": 2},
+            format="json",
+        ).status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+
+    api.force_authenticate(support)
+    assert (
+        api.patch(
+            f"/api/v1/tickets/{closed_ticket.id}/",
+            {"status": Ticket.STATUS_OPEN},
+            format="json",
+        ).status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+
+
+def test_swagger_docs_and_schema_are_admin_only(api):
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+
+    assert api.get("/docs").status_code == status.HTTP_401_UNAUTHORIZED
+    assert api.get("/api/schema/").status_code == status.HTTP_401_UNAUTHORIZED
+
+    for non_admin in (employee, support):
+        api.force_authenticate(non_admin)
+        assert api.get("/docs").status_code == status.HTTP_403_FORBIDDEN
+        assert api.get("/api/schema/").status_code == status.HTTP_403_FORBIDDEN
+
+    api.force_authenticate(admin_user)
+    assert api.get("/docs").status_code == status.HTTP_200_OK
+    assert api.get("/api/schema/").status_code == status.HTTP_200_OK

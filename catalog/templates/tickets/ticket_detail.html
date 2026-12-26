@@ -1,28 +1,65 @@
 {% extends "base.html" %}
-{% block title %}Ticket #{{ ticket.pk }} | TicketDesk{% endblock %}
+{% block title %}Ticket #{{ ticket.short_code }} | TicketDesk{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div>
-    <div class="text-muted small">Phiếu yêu cầu #{{ ticket.pk }}</div>
-    <h3 class="fw-bold mb-0">{{ ticket.title }}</h3>
+    <div class="page-subtitle mb-1">
+      Phiếu yêu cầu #{{ ticket.short_code }}
+      {% if ticket.is_overdue %}
+        <span class="badge td-badge-overdue ms-1">Quá hạn SLA</span>
+      {% endif %}
+    </div>
+    <h1 class="page-title td-wrap-text">{{ ticket.title }}</h1>
   </div>
-  <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Danh sách Ticket</a>
+  <div class="d-flex flex-wrap gap-2 td-page-actions">
+    {% if can_edit %}
+      <a href="{% url 'tickets:edit' ticket.pk %}" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-pencil-square me-1"></i>Sửa Ticket
+      </a>
+    {% endif %}
+    {% if can_delete %}
+      <form method="post"
+            action="{% url 'tickets:delete' ticket.pk %}"
+            class="m-0"
+            onsubmit="return confirm('Bạn có chắc chắn muốn xóa Ticket #{{ ticket.short_code }} không? Thao tác này không thể hoàn tác.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-danger btn-sm">
+          <i class="bi bi-trash me-1"></i>Xóa Ticket
+        </button>
+      </form>
+    {% endif %}
+    <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Danh sách Ticket</a>
+  </div>
 </div>
 
 <div class="row g-3">
   <div class="col-lg-8">
     <div class="td-card mb-3">
-      <h6 class="fw-bold mb-2">Mô tả chi tiết</h6>
+      <h2 class="card-section-title">Mô tả chi tiết</h2>
       <p class="mb-3" style="white-space: pre-line;">{{ ticket.description|default:"Không có mô tả chi tiết." }}</p>
 
-      <div class="row g-2 small text-muted border-top pt-3">
-        <div class="col-sm-6"><strong>Danh mục:</strong> {{ ticket.category.name|default:"Chưa phân loại" }}</div>
-        <div class="col-sm-6"><strong>Phòng ban:</strong> {{ ticket.department|default:"-" }}</div>
-        <div class="col-sm-6"><strong>Độ ưu tiên:</strong> {{ ticket.get_priority_display }}</div>
-        <div class="col-sm-6"><strong>SLA:</strong> {% if ticket.sla_hours %}{{ ticket.sla_hours }} giờ{% else %}-{% endif %}</div>
-        <div class="col-sm-6"><strong>Chi phí dự kiến:</strong> {{ ticket.estimated_cost }} VNĐ</div>
-        <div class="col-sm-6">
+      <div class="meta-grid border-top pt-3">
+        <div><strong>Danh mục:</strong> {{ ticket.category.name|default:"Chưa phân loại" }}</div>
+        <div><strong>Phòng ban:</strong> {{ ticket.department|default:"-" }}</div>
+        <div>
+          <strong>Độ ưu tiên:</strong>
+          <span class="priority-indicator priority-{{ ticket.priority }} ms-1">
+            <span class="priority-dot"></span>{{ ticket.get_priority_display }}
+          </span>
+        </div>
+        <div>
+          <strong>SLA:</strong>
+          {% if ticket.sla_hours %}
+            {{ ticket.sla_hours }} giờ (hạn: {{ ticket.sla_deadline|date:"d/m/Y H:i" }})
+            {% if ticket.is_overdue %}
+              <span class="badge td-badge-overdue ms-1">Quá hạn</span>
+            {% endif %}
+          {% else %}
+            -
+          {% endif %}
+        </div>
+        <div>
           <strong>Người gửi:</strong>
           {% if ticket.created_by %}
             {{ ticket.created_by.get_full_name|default:ticket.created_by.username }}
@@ -30,12 +67,45 @@
             Ẩn danh
           {% endif %}
         </div>
-        <div class="col-sm-6"><strong>Thời gian tạo:</strong> {{ ticket.created_at|date:"d/m/Y H:i" }}</div>
+        <div><strong>Thời gian tạo:</strong> {{ ticket.created_at|date:"d/m/Y H:i" }}</div>
       </div>
     </div>
 
-    <div class="td-card" id="comments-section">
+    <div class="td-card mb-3" id="comments-section">
       {% include "tickets/_comments.html" %}
+    </div>
+
+    <div class="td-card">
+      <h2 class="card-section-title"><i class="bi bi-clock-history me-1"></i>Lịch sử thay đổi ({{ histories|length }})</h2>
+      {% if histories %}
+        <div class="d-flex flex-column gap-2">
+          {% for h in histories %}
+            <div class="d-flex justify-content-between align-items-start gap-2 border-bottom pb-2" style="font-size:12.5px;">
+              <div style="min-width:0;" class="td-wrap-text">
+                <span class="badge bg-light text-dark border me-1">{{ h.get_action_display }}</span>
+                <strong>
+                  {% if h.actor %}
+                    {{ h.actor.get_full_name|default:h.actor.username }}
+                  {% else %}
+                    Hệ thống
+                  {% endif %}
+                </strong>
+                {% if h.old_value and h.new_value %}
+                  <span class="text-muted ms-1">{{ h.old_value }} → <strong>{{ h.new_value }}</strong></span>
+                {% elif h.new_value %}
+                  <span class="text-muted ms-1">→ <strong>{{ h.new_value }}</strong></span>
+                {% endif %}
+                {% if h.note %}
+                  <div class="text-muted mt-1" style="font-size:12px;">{{ h.note }}</div>
+                {% endif %}
+              </div>
+              <span class="text-muted text-nowrap" style="font-size:11.5px;">{{ h.created_at|date:"d/m/Y H:i" }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Chưa có lịch sử thay đổi nào được ghi nhận.</p>
+      {% endif %}
     </div>
   </div>
 
@@ -44,44 +114,8 @@
       {% include "tickets/_status_box.html" %}
     </div>
 
-    <div class="td-card">
-      <h6 class="fw-bold mb-3"><i class="bi bi-paperclip me-1"></i>Tệp đính kèm ({{ attachments|length }})</h6>
-
-      {% if attachments %}
-        <ul class="list-group list-group-flush mb-3">
-          {% for att in attachments %}
-            <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
-              <div class="text-truncate">
-                <a href="{{ att.file.url }}" target="_blank" class="text-decoration-none small fw-semibold">
-                  {{ att.file.name }}
-                </a>
-                <div class="text-muted" style="font-size:11px;">
-                  {{ att.size|filesizeformat }} · {% if att.uploaded_by %}{{ att.uploaded_by.get_full_name|default:att.uploaded_by.username }}{% else %}-{% endif %}
-                </div>
-              </div>
-              <a href="{{ att.file.url }}" target="_blank" class="btn btn-outline-secondary btn-sm">Tải</a>
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p class="text-muted small">Chưa có tệp đính kèm.</p>
-      {% endif %}
-
-      {% if request.user.is_authenticated %}
-        <form method="post" enctype="multipart/form-data" action="{% url 'tickets:upload-attachment' ticket.pk %}">
-          {% csrf_token %}
-          <div class="mb-2">
-            {{ attachment_form.file }}
-          </div>
-          <button type="submit" class="btn btn-outline-primary btn-sm w-100">
-            <i class="bi bi-upload"></i> Tải tệp lên
-          </button>
-        </form>
-      {% else %}
-        <a href="{% url 'web-login' %}?next={{ request.path }}" class="btn btn-outline-secondary btn-sm w-100">
-          Đăng nhập để đính kèm tệp
-        </a>
-      {% endif %}
+    <div class="td-card" id="attachments-card">
+      {% include "tickets/_attachments.html" %}
     </div>
   </div>
 </div>

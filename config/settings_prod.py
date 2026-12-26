@@ -7,16 +7,26 @@ from .settings import *  # noqa: F401, F403
 
 DEBUG = False
 
+_prod_email_backend = os.environ.get(
+    "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+)
 MAILERS = {
     "default": {
-        "BACKEND": os.environ.get(
-            "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+        "BACKEND": _prod_email_backend,
+        **(
+            {
+                "OPTIONS": {
+                    "host": os.environ.get("EMAIL_HOST", "smtp.gmail.com"),
+                    "port": int(os.environ.get("EMAIL_PORT", "587")),
+                    "username": os.environ.get("EMAIL_HOST_USER", ""),
+                    "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+                    "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower()
+                    in ("true", "1", "yes"),
+                }
+            }
+            if _prod_email_backend.endswith("smtp.EmailBackend")
+            else {}
         ),
-        "HOST": os.environ.get("EMAIL_HOST", "localhost"),
-        "PORT": int(os.environ.get("EMAIL_PORT", "587")),
-        "USERNAME": os.environ.get("EMAIL_HOST_USER", ""),
-        "PASSWORD": os.environ.get("EMAIL_HOST_PASSWORD", ""),
-        "USE_TLS": os.environ.get("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes"),
     }
 }
 

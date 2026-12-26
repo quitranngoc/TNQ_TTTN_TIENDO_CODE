@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% block title %}Quản lý Người dùng | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h1 class="page-title">Quản lý Người dùng &amp; Phân quyền</h1>
+    <p class="page-subtitle">Cấp tài khoản nội bộ, phân vai trò và khóa/mở khóa người dùng (chỉ dành cho Quản lý)</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2 td-page-actions">
+    <button type="button"
+            class="btn btn-success btn-sm"
+            data-bs-toggle="collapse"
+            data-bs-target="#createUserCard"
+            aria-expanded="{% if show_create_form %}true{% else %}false{% endif %}">
+      <i class="bi bi-person-plus me-1"></i>Tạo tài khoản mới
+    </button>
+    <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Danh sách Ticket</a>
+  </div>
+</div>
+
+{% if created_credentials %}
+  <div class="alert alert-success alert-dismissible fade show mb-3" role="alert">
+    <div class="fw-semibold mb-1">
+      <i class="bi bi-check-circle me-1"></i>Thông tin tài khoản vừa cấp (chỉ hiển thị một lần):
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3 small">
+      <span>Tên đăng nhập: <code id="createdUsername">{{ created_credentials.username }}</code></span>
+      <span>Mật khẩu tạm: <code id="createdPassword">{{ created_credentials.password }}</code></span>
+      <span>Vai trò: <strong>{{ created_credentials.role_display }}</strong></span>
+      <button type="button"
+              class="btn btn-outline-success btn-sm py-0 px-2"
+              id="copyCreatedCredsBtn">
+        <i class="bi bi-clipboard me-1"></i>Sao chép
+      </button>
+    </div>
+    {% if created_credentials.email_sent %}
+      <div class="small text-muted mt-1">
+        <i class="bi bi-envelope-check me-1"></i>Đã gửi thông tin đăng nhập tới email <strong>{{ created_credentials.email }}</strong>.
+      </div>
+    {% endif %}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+{% endif %}
+
+<div class="collapse {% if show_create_form %}show{% endif %} mb-3" id="createUserCard">
+  <div class="td-card">
+    <h2 class="card-section-title">
+      <i class="bi bi-person-plus-fill text-success me-1"></i>Cấp tài khoản nội bộ mới
+    </h2>
+    <form method="post" action="{% url 'users-create' %}" class="row g-2">
+      {% csrf_token %}
+      <div class="col-md-4 col-sm-6">
+        <label for="{{ create_form.username.id_for_label }}" class="form-label">{{ create_form.username.label }} *</label>
+        {{ create_form.username }}
+        {% if create_form.username.errors %}
+          <div class="text-danger small mt-1">{{ create_form.username.errors|join:", " }}</div>
+        {% endif %}
+      </div>
+      <div class="col-md-4 col-sm-6">
+        <label for="{{ create_form.last_name.id_for_label }}" class="form-label">{{ create_form.last_name.label }}</label>
+        {{ create_form.last_name }}
+      </div>
+      <div class="col-md-4 col-sm-6">
+        <label for="{{ create_form.first_name.id_for_label }}" class="form-label">{{ create_form.first_name.label }}</label>
+        {{ create_form.first_name }}
+      </div>
+      <div class="col-md-4 col-sm-6">
+        <label for="{{ create_form.email.id_for_label }}" class="form-label">{{ create_form.email.label }}</label>
+        {{ create_form.email }}
+        {% if create_form.email.errors %}
+          <div class="text-danger small mt-1">{{ create_form.email.errors|join:", " }}</div>
+        {% endif %}
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <label for="{{ create_form.role.id_for_label }}" class="form-label">{{ create_form.role.label }} *</label>
+        {{ create_form.role }}
+      </div>
+      <div class="col-md-5 col-sm-12">
+        <label for="{{ create_form.password.id_for_label }}" class="form-label">{{ create_form.password.label }}</label>
+        <div class="input-group input-group-sm">
+          {{ create_form.password }}
+          <button type="button"
+                  class="btn btn-outline-secondary"
+                  id="toggleCreatePassword"
+                  title="Hiện / Ẩn mật khẩu">
+            <i class="bi bi-eye"></i>
+          </button>
+          <button type="button"
+                  class="btn btn-outline-primary"
+                  id="generateRandomPasswordBtn"
+                  title="Tạo mật khẩu ngẫu nhiên an toàn">
+            <i class="bi bi-shuffle me-1"></i>Ngẫu nhiên
+          </button>
+          <button type="button"
+                  class="btn btn-outline-secondary"
+                  id="copyCreatePasswordBtn"
+                  title="Sao chép mật khẩu">
+            <i class="bi bi-clipboard"></i>
+          </button>
+        </div>
+        {% if create_form.password.errors %}
+          <div class="text-danger small mt-1">{{ create_form.password.errors|join:", " }}</div>
+        {% endif %}
+      </div>
+      <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top mt-2">
+        <div class="form-check m-0">
+          {{ create_form.send_email }}
+          <label for="{{ create_form.send_email.id_for_label }}" class="form-check-label small">
+            {{ create_form.send_email.label }}
+          </label>
+        </div>
+        <button type="submit" class="btn btn-success btn-sm">
+          <i class="bi bi-check-lg me-1"></i>Tạo tài khoản
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="td-card mb-3">
+  <form method="get" action="{% url 'users-list' %}" class="row g-2 align-items-end">
+    <div class="col-md-5">
+      <label class="form-label">Tìm kiếm tài khoản</label>
+      <input type="search"
+             name="q"
+             value="{{ filters.q }}"
+             class="form-control form-control-sm"
+             placeholder="Nhập tên đăng nhập, họ tên hoặc email...">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Lọc theo vai trò</label>
+      <select name="role" class="form-select form-select-sm">
+        <option value="">Tất cả vai trò</option>
+        {% for val, label in role_choices %}
+          <option value="{{ val }}" {% if filters.role == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4 d-flex gap-2">
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="bi bi-search me-1"></i>Lọc
+      </button>
+      <a href="{% url 'users-list' %}" class="btn btn-outline-secondary btn-sm">Đặt lại</a>
+    </div>
+  </form>
+</div>
+
+<div class="td-card">
+  <h2 class="card-section-title">Danh sách tài khoản ({{ users|length }})</h2>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead>
+        <tr>
+          <th class="col-optional">ID</th>
+          <th>Người dùng</th>
+          <th class="col-optional">Email</th>
+          <th class="col-optional">Ticket (Gửi / Xử lý)</th>
+          <th>Vai trò &amp; Trạng thái</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td class="col-optional text-muted" title="{{ u.pk }}">#{{ u.pk|stringformat:"s"|slice:"-4:"|upper }}</td>
+            <td>
+              <div class="fw-medium">
+                {{ u.get_full_name|default:u.username }}
+                {% if u.pk == request.user.pk %}
+                  <span class="badge bg-primary-subtle text-primary border ms-1">Bạn</span>
+                {% endif %}
+              </div>
+              <div class="text-muted" style="font-size:11.5px;">@{{ u.username }}</div>
+            </td>
+            <td class="col-optional text-muted">{{ u.email|default:"-" }}</td>
+            <td class="col-optional">
+              <span class="badge bg-light text-dark border">{{ u.created_count }} gửi</span>
+              <span class="badge bg-light text-dark border ms-1">{{ u.assigned_count }} xử lý</span>
+            </td>
+            <td>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <form method="post"
+                      action="{% url 'users-update' u.pk %}"
+                      class="d-flex flex-wrap align-items-center gap-2 m-0">
+                  {% csrf_token %}
+                  <select name="role"
+                          class="form-select form-select-sm td-user-role-select"
+                          {% if u.pk == request.user.pk %}disabled{% endif %}>
+                    {% for val, label in role_choices %}
+                      <option value="{{ val }}"
+                              {% if u.role == val %}selected{% endif %}>
+                        {{ label }}
+                      </option>
+                    {% endfor %}
+                  </select>
+                  <div class="form-check m-0">
+                    <input type="checkbox"
+                           name="is_active"
+                           id="active-{{ u.pk }}"
+                           class="form-check-input"
+                           {% if u.is_active %}checked{% endif %}
+                           {% if u.pk == request.user.pk %}disabled{% endif %}>
+                    <label for="active-{{ u.pk }}" class="form-check-label small">Hoạt động</label>
+                  </div>
+                  {% if u.pk != request.user.pk %}
+                    <button type="submit" class="btn btn-outline-primary btn-sm">Lưu</button>
+                  {% else %}
+                    <span class="text-muted small">Đang đăng nhập</span>
+                  {% endif %}
+                </form>
+                {% if u.pk != request.user.pk %}
+                  <form method="post"
+                        action="{% url 'users-delete' u.pk %}"
+                        class="m-0"
+                        onsubmit="return confirm('Bạn có chắc muốn xóa tài khoản @{{ u.username }}? Các Ticket cũ của tài khoản này vẫn được giữ nguyên.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline-danger btn-sm" title="Xóa tài khoản">
+                      <i class="bi bi-trash"></i>
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="5" class="text-center text-muted py-4">Không tìm thấy tài khoản phù hợp.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const pwdInput = document.getElementById("{{ create_form.password.id_for_label }}");
+    const toggleBtn = document.getElementById("toggleCreatePassword");
+    const randomBtn = document.getElementById("generateRandomPasswordBtn");
+    const copyPwdBtn = document.getElementById("copyCreatePasswordBtn");
+    const copyCredsBtn = document.getElementById("copyCreatedCredsBtn");
+
+    function generateSecurePassword(len = 10) {
+      const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+      const lower = "abcdefghijkmnopqrstuvwxyz";
+      const digits = "23456789";
+      const all = upper + lower + digits;
+      const randIndex = (max) => {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return arr[0] % max;
+      };
+      const chars = [
+        upper[randIndex(upper.length)],
+        lower[randIndex(lower.length)],
+        digits[randIndex(digits.length)],
+      ];
+      for (let i = 3; i < len; i++) {
+        chars.push(all[randIndex(all.length)]);
+      }
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = randIndex(i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+      }
+      return chars.join("");
+    }
+
+    if (toggleBtn && pwdInput) {
+      toggleBtn.addEventListener("click", function () {
+        const showing = pwdInput.type === "text";
+        pwdInput.type = showing ? "password" : "text";
+        toggleBtn.innerHTML = showing ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
+      });
+    }
+
+    if (randomBtn && pwdInput) {
+      randomBtn.addEventListener("click", function () {
+        pwdInput.value = generateSecurePassword(10);
+        pwdInput.type = "text";
+        if (toggleBtn) toggleBtn.innerHTML = '<i class="bi bi-eye-slash"></i>';
+      });
+    }
+
+    if (copyPwdBtn && pwdInput) {
+      copyPwdBtn.addEventListener("click", function () {
+        if (!pwdInput.value) return;
+        navigator.clipboard?.writeText(pwdInput.value);
+        copyPwdBtn.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+        setTimeout(() => { copyPwdBtn.innerHTML = '<i class="bi bi-clipboard"></i>'; }, 1500);
+      });
+    }
+
+    if (copyCredsBtn) {
+      copyCredsBtn.addEventListener("click", function () {
+        const u = document.getElementById("createdUsername")?.textContent || "";
+        const p = document.getElementById("createdPassword")?.textContent || "";
+        navigator.clipboard?.writeText(`Tài khoản: ${u}\nMật khẩu: ${p}`);
+        copyCredsBtn.innerHTML = '<i class="bi bi-check2 me-1"></i>Đã sao chép';
+        setTimeout(() => {
+          copyCredsBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Sao chép';
+        }, 1800);
+      });
+    }
+  })();
+</script>
+{% endblock %}

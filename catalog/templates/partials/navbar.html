@@ -1,49 +1,69 @@
 <nav class="td-navbar">
-  <a href="{% url 'home' %}" class="td-brand">
-    <i class="bi bi-headset"></i>
-    <span>TicketDesk</span>
-  </a>
+  <div class="td-navbar-top">
+    <a href="{% if request.user.is_authenticated and request.user.role != 'employee' %}{% url 'home' %}{% else %}{% url 'tickets:list' %}{% endif %}" class="td-brand">
+      <i class="bi bi-headset"></i>
+      <span>TicketDesk</span>
+    </a>
 
-  <div class="td-nav-links">
-    <a href="{% url 'home' %}" class="{% if request.path == '/' or request.path == '/dashboard/' %}active{% endif %}">
-      <i class="bi bi-grid"></i> Tổng quan
-    </a>
-    <a href="{% url 'tickets:list' %}" class="{% if request.path == '/tickets/' %}active{% endif %}">
-      <i class="bi bi-ticket-perforated"></i> Danh sách Ticket
-    </a>
-    <a href="{% url 'tickets:create' %}" class="{% if request.path == '/tickets/new/' %}active{% endif %}">
-      <i class="bi bi-plus-circle"></i> Tạo Ticket
-    </a>
-    <a href="/docs" target="_blank">
-      <i class="bi bi-file-earmark-code"></i> API Docs
-    </a>
-    <a href="/admin/" target="_blank">
-      <i class="bi bi-gear"></i> Admin
-    </a>
+    <button type="button"
+            class="td-nav-toggle"
+            id="tdNavToggle"
+            aria-controls="tdNavCollapse"
+            aria-expanded="false"
+            aria-label="Mở menu điều hướng">
+      <i class="bi bi-list"></i>
+    </button>
   </div>
 
-  <div class="td-nav-user">
-    {% if request.user.is_authenticated %}
-      <span class="badge bg-light text-dark px-3 py-2 rounded-pill">
-        <i class="bi bi-person-circle text-primary me-1"></i>
-        {{ request.user.get_full_name|default:request.user.username }}
-        {% if request.user.profile %}
-          ({{ request.user.profile.get_role_display }})
+  <div class="td-nav-collapse" id="tdNavCollapse">
+    <div class="td-nav-links">
+      {% if request.user.is_authenticated %}
+        {% if request.user.role == 'support' or request.user.role == 'admin' %}
+          <a href="{% url 'home' %}" class="{% if request.path == '/' or request.path == '/dashboard/' %}active{% endif %}">
+            <i class="bi bi-grid me-1"></i>Tổng quan
+          </a>
         {% endif %}
-      </span>
-      <form method="post" action="{% url 'web-logout' %}" class="m-0">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-outline-light btn-sm">
-          <i class="bi bi-box-arrow-right"></i> Đăng xuất
-        </button>
-      </form>
-    {% else %}
-      <a href="{% url 'web-login' %}" class="btn btn-outline-light btn-sm">
-        <i class="bi bi-box-arrow-in-right"></i> Đăng nhập
-      </a>
-      <a href="{% url 'web-register' %}" class="btn btn-primary btn-sm">
-        <i class="bi bi-person-plus"></i> Đăng ký
-      </a>
-    {% endif %}
+        <a href="{% url 'tickets:list' %}" class="{% if request.path == '/tickets/' %}active{% endif %}">
+          <i class="bi bi-ticket-perforated me-1"></i>{% if request.user.role == 'support' or request.user.role == 'admin' %}Danh sách Ticket{% else %}Phiếu của tôi{% endif %}
+        </a>
+        <a href="{% url 'tickets:create' %}" class="{% if request.path == '/tickets/new/' %}active{% endif %}">
+          <i class="bi bi-plus-circle me-1"></i>Tạo Ticket
+        </a>
+        {% if request.user.role == 'admin' %}
+          <a href="{% url 'categories-list' %}" class="{% if '/categories/' in request.path %}active{% endif %}">
+            <i class="bi bi-folder2-open me-1"></i>Danh mục
+          </a>
+          <a href="{% url 'users-list' %}" class="{% if '/users/' in request.path %}active{% endif %}">
+            <i class="bi bi-people me-1"></i>Người dùng
+          </a>
+          <a href="/docs" target="_blank">
+            <i class="bi bi-file-earmark-code me-1"></i>API Docs
+          </a>
+          <a href="/admin/" target="_blank">
+            <i class="bi bi-gear me-1"></i>Admin
+          </a>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="td-nav-user">
+      {% if request.user.is_authenticated %}
+        <a href="{% url 'web-profile' %}" class="td-user-chip" title="Hồ sơ cá nhân &amp; Đổi mật khẩu">
+          <i class="bi bi-person-circle text-info"></i>
+          <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+          <span class="opacity-75">· {{ request.user.get_role_display }}</span>
+        </a>
+        <form method="post" action="{% url 'web-logout' %}" class="m-0">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline-light btn-sm w-100">
+            <i class="bi bi-box-arrow-right me-1"></i>Đăng xuất
+          </button>
+        </form>
+      {% else %}
+        <a href="{% url 'web-login' %}" class="btn btn-outline-light btn-sm">
+          <i class="bi bi-box-arrow-in-right me-1"></i>Đăng nhập
+        </a>
+      {% endif %}
+    </div>
   </div>
 </nav>

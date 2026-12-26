@@ -1,8 +1,10 @@
 from django import forms
 from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import PasswordChangeForm
 from django.core.validators import FileExtensionValidator
 
-from .models import Attachment, Category, Comment, Ticket, UserProfile
+from .models import Attachment, Category, Comment, Ticket
+from .models import User as CatalogUser
 
 User = get_user_model()
 MAX_UPLOAD_SIZE = 5 * 1024 * 1024
@@ -15,25 +17,60 @@ def _validate_upload_size(uploaded_file):
     return uploaded_file
 
 
-class RegisterForm(forms.Form):
+class AdminUserCreateForm(forms.Form):
     username = forms.CharField(
         max_length=150,
         label="Tên đăng nhập",
         widget=forms.TextInput(
-            attrs={"class": "form-control", "placeholder": "Nhập tên đăng nhập"}
+            attrs={"class": "form-control form-control-sm", "placeholder": "VD: nhanvien02"}
+        ),
+    )
+    first_name = forms.CharField(
+        max_length=150,
+        required=False,
+        label="Tên",
+        widget=forms.TextInput(
+            attrs={"class": "form-control form-control-sm", "placeholder": "VD: An"}
+        ),
+    )
+    last_name = forms.CharField(
+        max_length=150,
+        required=False,
+        label="Họ và tên đệm",
+        widget=forms.TextInput(
+            attrs={"class": "form-control form-control-sm", "placeholder": "VD: Nguyễn Văn"}
         ),
     )
     email = forms.EmailField(
         required=False,
         label="Email",
-        widget=forms.EmailInput(attrs={"class": "form-control", "placeholder": "name@company.com"}),
+        widget=forms.EmailInput(
+            attrs={"class": "form-control form-control-sm", "placeholder": "name@company.com"}
+        ),
+    )
+    role = forms.ChoiceField(
+        choices=CatalogUser.ROLE_CHOICES,
+        initial=CatalogUser.ROLE_EMPLOYEE,
+        label="Vai trò",
+        widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
     password = forms.CharField(
+        required=False,
         min_length=6,
-        label="Mật khẩu",
+        label="Mật khẩu (để trống để tự sinh ngẫu nhiên)",
         widget=forms.PasswordInput(
-            attrs={"class": "form-control", "placeholder": "Tối thiểu 6 ký tự"}
+            attrs={
+                "class": "form-control form-control-sm",
+                "placeholder": "Nhập mật khẩu hoặc bấm tạo ngẫu nhiên",
+                "autocomplete": "new-password",
+            }
         ),
+    )
+    send_email = forms.BooleanField(
+        required=False,
+        initial=True,
+        label="Gửi thông tin đăng nhập qua Email cho người dùng",
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
 
     def clean_username(self):
@@ -42,17 +79,17 @@ class RegisterForm(forms.Form):
             raise forms.ValidationError("Tên đăng nhập đã tồn tại.")
         return username
 
-    def save(self):
+    def save(self, generated_password: str | None = None):
+        raw_password = (self.cleaned_data.get("password") or "").strip() or generated_password
         user = User.objects.create_user(
             username=self.cleaned_data["username"],
-            email=self.cleaned_data.get("email", ""),
-            password=self.cleaned_data["password"],
+            first_name=self.cleaned_data.get("first_name", "").strip(),
+            last_name=self.cleaned_data.get("last_name", "").strip(),
+            email=(self.cleaned_data.get("email") or "").strip(),
+            password=raw_password,
+            role=self.cleaned_data["role"],
         )
-        profile, _ = UserProfile.objects.get_or_create(user=user)
-        profile.role = UserProfile.ROLE_GUEST
-        profile.save(update_fields=["role"])
-        user.profile = profile
-        return user
+        return user, raw_password
 
 
 class TicketCreateForm(forms.Form):
@@ -88,15 +125,6 @@ class TicketCreateForm(forms.Form):
         label="Thời gian xử lý SLA (giờ)",
         widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": "VD: 4"}),
     )
-    estimated_cost = forms.DecimalField(
-        min_value=0,
-        max_digits=12,
-        decimal_places=2,
-        initial=0,
-        required=False,
-        label="Chi phí dự kiến (VNĐ)",
-        widget=forms.NumberInput(attrs={"class": "form-control"}),
-    )
     description = forms.CharField(
         required=False,
         label="Mô tả chi tiết",
@@ -111,24 +139,49 @@ class TicketCreateForm(forms.Form):
         widget=forms.ClearableFileInput(attrs={"class": "form-control"}),
     )
 
+    def __init__(self, *args, is_staff_or_manager=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not is_staff_or_manager:
+            self.fields.pop("sla_hours", None)
+
     def clean_attachment(self):
         return _validate_upload_size(self.cleaned_data.get("attachment"))
 
 
 class CommentForm(forms.ModelForm):
+    content = forms.CharField(
+        required=False,
+        label="Nội dung bình luận",
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 3,
+                "placeholder": "Nhập trao đổi hoặc ghi chú xử lý (có thể để trống nếu chỉ gửi tệp)...",
+            }
+        ),
+    )
+    attachment = forms.FileField(
+        required=False,
+        label="Đính kèm tệp (tùy chọn: png, jpg, pdf, docx — tối đa 5 MB)",
+        validators=[FileExtensionValidator(ALLOWED_EXTENSIONS)],
+        widget=forms.ClearableFileInput(attrs={"class": "form-control form-control-sm"}),
+    )
+
     class Meta:
         model = Comment
         fields = ["content"]
-        labels = {"content": "Nội dung bình luận"}
-        widgets = {
-            "content": forms.Textarea(
-                attrs={
-                    "class": "form-control",
-                    "rows": 3,
-                    "placeholder": "Nhập trao đổi hoặc ghi chú xử lý...",
-                }
-            )
-        }
+
+    def clean_attachment(self):
+        return _validate_upload_size(self.cleaned_data.get("attachment"))
+
+    def clean(self):
+        cleaned = super().clean()
+        content = (cleaned.get("content") or "").strip()
+        attachment = cleaned.get("attachment")
+        cleaned["content"] = content
+        if not content and not attachment:
+            raise forms.ValidationError("Vui lòng nhập nội dung bình luận hoặc chọn tệp đính kèm.")
+        return cleaned
 
 
 class AttachmentUploadForm(forms.ModelForm):
@@ -142,3 +195,95 @@ class AttachmentUploadForm(forms.ModelForm):
 
     def clean_file(self):
         return _validate_upload_size(self.cleaned_data.get("file"))
+
+
+class TicketEditForm(forms.ModelForm):
+    class Meta:
+        model = Ticket
+        fields = [
+            "title",
+            "category",
+            "department",
+            "priority",
+            "sla_hours",
+            "description",
+        ]
+        labels = {
+            "title": "Tiêu đề sự cố",
+            "category": "Danh mục",
+            "department": "Phòng ban / Đơn vị",
+            "priority": "Độ ưu tiên",
+            "sla_hours": "Thời gian xử lý SLA (giờ)",
+            "description": "Mô tả chi tiết",
+        }
+        widgets = {
+            "title": forms.TextInput(attrs={"class": "form-control"}),
+            "category": forms.Select(attrs={"class": "form-select"}),
+            "department": forms.TextInput(attrs={"class": "form-control"}),
+            "priority": forms.Select(attrs={"class": "form-select"}),
+            "sla_hours": forms.NumberInput(attrs={"class": "form-control", "min": 1}),
+            "description": forms.Textarea(attrs={"class": "form-control", "rows": 4}),
+        }
+
+    def __init__(self, *args, is_staff_or_manager=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = Category.objects.filter(is_active=True)
+        self.fields["category"].empty_label = "-- Chọn danh mục --"
+        if not is_staff_or_manager:
+            self.fields.pop("sla_hours", None)
+
+    def clean_sla_hours(self):
+        value = self.cleaned_data.get("sla_hours")
+        if value is not None and value < 1:
+            raise forms.ValidationError("SLA phải tối thiểu 1 giờ.")
+        return value
+
+
+class CategoryForm(forms.ModelForm):
+    class Meta:
+        model = Category
+        fields = ["name", "description", "is_active"]
+        labels = {
+            "name": "Tên danh mục",
+            "description": "Mô tả",
+            "is_active": "Đang hoạt động",
+        }
+        widgets = {
+            "name": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "VD: Phần cứng, Mạng nội bộ..."}
+            ),
+            "description": forms.Textarea(
+                attrs={"class": "form-control", "rows": 3, "placeholder": "Mô tả ngắn danh mục..."}
+            ),
+            "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+
+class ProfileUpdateForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ["first_name", "last_name", "email"]
+        labels = {
+            "first_name": "Họ và tên đệm",
+            "last_name": "Tên",
+            "email": "Email",
+        }
+        widgets = {
+            "first_name": forms.TextInput(attrs={"class": "form-control"}),
+            "last_name": forms.TextInput(attrs={"class": "form-control"}),
+            "email": forms.EmailInput(attrs={"class": "form-control"}),
+        }
+
+
+class StyledPasswordChangeForm(PasswordChangeForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        labels = {
+            "old_password": "Mật khẩu hiện tại",
+            "new_password1": "Mật khẩu mới",
+            "new_password2": "Xác nhận mật khẩu mới",
+        }
+        for name, field in self.fields.items():
+            field.widget.attrs["class"] = "form-control"
+            if name in labels:
+                field.label = labels[name]

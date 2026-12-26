@@ -1,19 +1,29 @@
 {% extends "base.html" %}
-{% block title %}Tạo Ticket mới | TicketDesk{% endblock %}
+{% block title %}{% if is_edit %}Chỉnh sửa Ticket #{{ ticket.short_code }}{% else %}Tạo Ticket mới{% endif %} | TicketDesk{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
   <div class="col-lg-8">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <div>
-        <h3 class="fw-bold mb-1">Tạo Ticket sự cố mới</h3>
-        <p class="text-muted small mb-0">Gửi yêu cầu hỗ trợ kèm tệp minh họa (tùy chọn)</p>
+        <h1 class="page-title">
+          {% if is_edit %}Chỉnh sửa Ticket #{{ ticket.short_code }}{% else %}Tạo Ticket sự cố mới{% endif %}
+        </h1>
+        <p class="page-subtitle">
+          {% if is_edit %}Cập nhật thông tin phiếu yêu cầu, độ ưu tiên hoặc thời hạn SLA{% else %}Gửi yêu cầu hỗ trợ kèm tệp minh họa (tùy chọn){% endif %}
+        </p>
       </div>
-      <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Quay lại</a>
+      {% if is_edit %}
+        <a href="{% url 'tickets:detail' ticket.pk %}" class="btn btn-outline-secondary btn-sm">← Quay lại</a>
+      {% else %}
+        <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Quay lại</a>
+      {% endif %}
     </div>
 
     <div class="td-card">
-      <form method="post" enctype="multipart/form-data" action="{% url 'tickets:create' %}">
+      <form method="post"
+            {% if not is_edit %}enctype="multipart/form-data"{% endif %}
+            action="{% if is_edit %}{% url 'tickets:edit' ticket.pk %}{% else %}{% url 'tickets:create' %}{% endif %}">
         {% csrf_token %}
 
         <div class="row g-3">
@@ -29,42 +39,46 @@
             {% if form.category.errors %}<div class="text-danger small mt-1">{{ form.category.errors|join:", " }}</div>{% endif %}
           </div>
 
-          <div class="col-md-5">
+          <div class="{% if form.sla_hours %}col-md-6{% else %}col-md-8{% endif %}">
             <label for="{{ form.department.id_for_label }}" class="form-label">{{ form.department.label }}</label>
             {{ form.department }}
           </div>
 
-          <div class="col-md-3">
+          <div class="{% if form.sla_hours %}col-md-3{% else %}col-md-4{% endif %}">
             <label for="{{ form.priority.id_for_label }}" class="form-label">{{ form.priority.label }}</label>
             {{ form.priority }}
           </div>
 
-          <div class="col-md-2">
-            <label for="{{ form.sla_hours.id_for_label }}" class="form-label">SLA (giờ)</label>
-            {{ form.sla_hours }}
-          </div>
-
-          <div class="col-md-2">
-            <label for="{{ form.estimated_cost.id_for_label }}" class="form-label">Chi phí</label>
-            {{ form.estimated_cost }}
-          </div>
+          {% if form.sla_hours %}
+            <div class="col-md-3">
+              <label for="{{ form.sla_hours.id_for_label }}" class="form-label">SLA (giờ)</label>
+              {{ form.sla_hours }}
+              {% if form.sla_hours.errors %}<div class="text-danger small mt-1">{{ form.sla_hours.errors|join:", " }}</div>{% endif %}
+            </div>
+          {% endif %}
 
           <div class="col-12">
             <label for="{{ form.description.id_for_label }}" class="form-label">{{ form.description.label }}</label>
             {{ form.description }}
           </div>
 
-          <div class="col-12">
-            <label for="{{ form.attachment.id_for_label }}" class="form-label">{{ form.attachment.label }}</label>
-            {{ form.attachment }}
-            {% if form.attachment.errors %}<div class="text-danger small mt-1">{{ form.attachment.errors|join:", " }}</div>{% endif %}
-          </div>
+          {% if not is_edit and form.attachment %}
+            <div class="col-12">
+              <label for="{{ form.attachment.id_for_label }}" class="form-label">{{ form.attachment.label }}</label>
+              {{ form.attachment }}
+              {% if form.attachment.errors %}<div class="text-danger small mt-1">{{ form.attachment.errors|join:", " }}</div>{% endif %}
+            </div>
+          {% endif %}
         </div>
 
-        <div class="d-flex justify-content-end gap-2 mt-4">
-          <a href="{% url 'tickets:list' %}" class="btn btn-light">Hủy</a>
-          <button type="submit" class="btn btn-success">
-            <i class="bi bi-check-lg"></i> Lưu Ticket
+        <div class="d-flex justify-content-end gap-2 mt-3 pt-3 border-top">
+          {% if is_edit %}
+            <a href="{% url 'tickets:detail' ticket.pk %}" class="btn btn-outline-secondary btn-sm">Hủy</a>
+          {% else %}
+            <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">Hủy</a>
+          {% endif %}
+          <button type="submit" class="btn btn-success btn-sm">
+            <i class="bi bi-check-lg me-1"></i>{% if is_edit %}Lưu thay đổi{% else %}Lưu Ticket{% endif %}
           </button>
         </div>
       </form>

@@ -10,7 +10,8 @@ from openpyxl import load_workbook
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from catalog.models import Attachment, ExportJob, Ticket, UserProfile
+from catalog.models import Attachment, Comment, ExportJob, Ticket
+from catalog.models import User as CatalogUser
 from catalog.services import (
     STATS_KEY,
     assign_ticket,
@@ -36,22 +37,22 @@ def test_assign_ticket_sends_email_notification_on_commit(
     django_capture_on_commit_callbacks,
 ):
     creator = UserFactory(email="creator@ticketdesk.local")
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     ticket = TicketFactory(status=Ticket.STATUS_OPEN, created_by=creator)
 
     with django_capture_on_commit_callbacks(execute=True):
-        assign_ticket(ticket.pk, staff)
+        assign_ticket(ticket.pk, support)
 
     assert len(mail.outbox) == 1
-    assert f"#{ticket.pk}" in mail.outbox[0].subject
+    assert f"#{ticket.short_code}" in mail.outbox[0].subject
     assert mail.outbox[0].to == ["creator@ticketdesk.local"]
 
 
 def test_patch_ticket_status_triggers_email_notification(api, django_capture_on_commit_callbacks):
     creator = UserFactory(email="owner@ticketdesk.local")
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
-    ticket = TicketFactory(status=Ticket.STATUS_OPEN, created_by=creator)
-    api.force_authenticate(staff)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    ticket = TicketFactory(status=Ticket.STATUS_OPEN, created_by=creator, assignee=support)
+    api.force_authenticate(support)
 
     with django_capture_on_commit_callbacks(execute=True):
         resp = api.patch(
@@ -69,22 +70,22 @@ def test_notify_status_changed_skips_when_creator_has_no_email():
     creator = UserFactory(email="")
     ticket = TicketFactory(created_by=creator)
 
-    sent = notify_status_changed(ticket.pk)
+    sent = notify_status_changed(str(ticket.pk))
 
     assert sent is False
     assert len(mail.outbox) == 0
 
 
 def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
-    staff = UserFactory(role=UserProfile.ROLE_STAFF, email="staff@ticketdesk.local")
-    overdue_ticket = TicketFactory(status=Ticket.STATUS_IN_PROGRESS, sla_hours=2, assignee=staff)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    overdue_ticket = TicketFactory(status=Ticket.STATUS_IN_PROGRESS, sla_hours=2, assignee=support)
     Ticket.objects.filter(pk=overdue_ticket.pk).update(
         created_at=timezone.now() - timedelta(hours=5)
     )
 
-    TicketFactory(status=Ticket.STATUS_OPEN, sla_hours=10, assignee=staff)
+    TicketFactory(status=Ticket.STATUS_OPEN, sla_hours=10, assignee=support)
 
-    closed_overdue = TicketFactory(status=Ticket.STATUS_CLOSED, sla_hours=1, assignee=staff)
+    closed_overdue = TicketFactory(status=Ticket.STATUS_CLOSED, sla_hours=1, assignee=support)
     Ticket.objects.filter(pk=closed_overdue.pk).update(
         created_at=timezone.now() - timedelta(hours=5)
     )
@@ -93,12 +94,12 @@ def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
 
     assert sent_count == 1
     assert len(mail.outbox) == 1
-    assert f"#{overdue_ticket.pk}" in mail.outbox[0].subject
-    assert mail.outbox[0].to == ["staff@ticketdesk.local"]
+    assert f"#{overdue_ticket.short_code}" in mail.outbox[0].subject
+    assert mail.outbox[0].to == ["support@ticketdesk.local"]
 
 
 def test_background_excel_export_api_generates_valid_xlsx(api, django_capture_on_commit_callbacks):
-    user = UserFactory(role=UserProfile.ROLE_STAFF)
+    user = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     TicketFactory(title="Sự cố máy chủ kế toán")
     api.force_authenticate(user)
 
@@ -124,7 +125,7 @@ def test_background_excel_export_api_generates_valid_xlsx(api, django_capture_on
 
 
 def test_export_download_returns_409_while_job_is_pending(api):
-    user = UserFactory()
+    user = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     pending_job = ExportJob.objects.create(created_by=user, status=ExportJob.STATUS_PENDING)
     api.force_authenticate(user)
 
@@ -135,8 +136,9 @@ def test_export_download_returns_409_while_job_is_pending(api):
 
 
 def test_dashboard_statistics_uses_cache_and_invalidates_on_ticket_change(api):
-    staff = UserFactory(role=UserProfile.ROLE_STAFF)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     TicketFactory(status=Ticket.STATUS_OPEN)
+    api.force_authenticate(support)
 
     first_resp = api.get("/api/v1/dashboard/statistics/")
     assert first_resp.status_code == status.HTTP_200_OK
@@ -150,7 +152,7 @@ def test_dashboard_statistics_uses_cache_and_invalidates_on_ticket_change(api):
     assert second_resp.data["cached"] is True
     assert second_resp["X-Cache-Hit"] == "HIT"
 
-    api.force_authenticate(staff)
+    api.force_authenticate(support)
     invalidate_ticket_statistics()
     TicketFactory(status=Ticket.STATUS_RESOLVED)
     third_resp = api.get("/api/v1/dashboard/statistics/")
@@ -203,3 +205,93 @@ def test_attachment_rejects_disallowed_extension_and_oversized_file(api):
     )
     assert size_resp.status_code == status.HTTP_400_BAD_REQUEST
     assert "file" in size_resp.data["errors"]
+
+
+def test_web_comment_with_attachment_sends_single_combined_email_and_oob_refresh(
+    client, django_capture_on_commit_callbacks
+):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="creator@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    ticket = TicketFactory(created_by=creator, assignee=support, status=Ticket.STATUS_IN_PROGRESS)
+    client.force_login(support)
+
+    sample = SimpleUploadedFile("fix.png", b"PNG1234", content_type="image/png")
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            f"/tickets/{ticket.pk}/comments/",
+            {"content": "Đã gửi ảnh hướng dẫn xử lý.", "attachment": sample},
+            HTTP_HX_REQUEST="true",
+        )
+
+    assert resp.status_code == 200
+    html = resp.content.decode("utf-8")
+    assert 'id="attachments-card" hx-swap-oob="innerHTML"' in html
+    assert Comment.objects.filter(ticket=ticket).count() == 1
+    assert Attachment.objects.filter(ticket=ticket).count() == 1
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["creator@ticketdesk.local"]
+    assert "Đã gửi ảnh hướng dẫn xử lý." in mail.outbox[0].body
+    assert "Tệp đính kèm:" in mail.outbox[0].body
+
+
+def test_web_comment_form_allows_attachment_only_without_comment_text(
+    client, django_capture_on_commit_callbacks
+):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="creator@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    ticket = TicketFactory(created_by=creator, assignee=support, status=Ticket.STATUS_IN_PROGRESS)
+    client.force_login(support)
+
+    sample = SimpleUploadedFile("onlyfile.pdf", b"%PDF-1.4 ok", content_type="application/pdf")
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            f"/tickets/{ticket.pk}/comments/",
+            {"content": "", "attachment": sample},
+            HTTP_HX_REQUEST="true",
+        )
+
+    assert resp.status_code == 200
+    assert Comment.objects.filter(ticket=ticket).count() == 0
+    assert Attachment.objects.filter(ticket=ticket).count() == 1
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["creator@ticketdesk.local"]
+    assert "Tệp đính kèm mới" in mail.outbox[0].subject
+
+
+def test_creator_comment_notifies_assignee_without_self_spam(
+    client, django_capture_on_commit_callbacks
+):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="creator@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    ticket = TicketFactory(created_by=creator, assignee=support, status=Ticket.STATUS_IN_PROGRESS)
+    client.force_login(creator)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            f"/tickets/{ticket.pk}/comments/",
+            {"content": "Em đã kiểm tra lại cáp mạng rồi ạ."},
+            HTTP_HX_REQUEST="true",
+        )
+
+    assert resp.status_code == 200
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["support@ticketdesk.local"]
+
+
+def test_api_attachment_upload_notifies_creator(api, django_capture_on_commit_callbacks):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="creator@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    ticket = TicketFactory(created_by=creator, assignee=support, status=Ticket.STATUS_IN_PROGRESS)
+    api.force_authenticate(support)
+
+    sample = SimpleUploadedFile("api_doc.pdf", b"%PDF-1.4 api", content_type="application/pdf")
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = api.post(
+            f"/api/v1/tickets/{ticket.id}/attachments/",
+            {"file": sample},
+            format="multipart",
+        )
+
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["creator@ticketdesk.local"]
