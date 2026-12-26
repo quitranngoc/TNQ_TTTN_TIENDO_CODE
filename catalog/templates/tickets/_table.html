@@ -1,8 +1,8 @@
 <div class="table-responsive">
-  <table class="table table-hover align-middle mb-0">
+  <table class="table table-hover align-middle">
     <thead>
       <tr>
-        <th>ID</th>
+        <th class="col-optional">ID</th>
         <th>Tiêu đề</th>
         <th class="col-optional">Danh mục</th>
         <th class="col-optional">Phòng ban</th>
@@ -15,15 +15,22 @@
     <tbody>
       {% for ticket in tickets %}
         <tr>
-          <td>#{{ ticket.pk }}</td>
-          <td>
-            <a href="{% url 'tickets:detail' ticket.pk %}" class="fw-semibold text-decoration-none">
+          <td class="col-optional text-muted" title="{{ ticket.pk }}">#{{ ticket.short_code }}</td>
+          <td class="td-wrap-text">
+            <a href="{% url 'tickets:detail' ticket.pk %}" class="fw-medium text-decoration-none">
               {{ ticket.title }}
             </a>
+            {% if ticket.is_overdue %}
+              <span class="badge td-badge-overdue ms-1">Quá hạn SLA</span>
+            {% endif %}
           </td>
           <td class="col-optional">{{ ticket.category.name|default:"Chưa phân loại" }}</td>
           <td class="col-optional">{{ ticket.department|default:"-" }}</td>
-          <td class="col-optional">{{ ticket.get_priority_display }}</td>
+          <td class="col-optional">
+            <span class="priority-indicator priority-{{ ticket.priority }}">
+              <span class="priority-dot"></span>{{ ticket.get_priority_display }}
+            </span>
+          </td>
           <td>
             <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
           </td>
@@ -31,7 +38,7 @@
             {% if ticket.assignee %}
               {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
             {% else %}
-              Chưa phân công
+              <span class="text-muted">Chưa phân công</span>
             {% endif %}
           </td>
           <td>
@@ -62,8 +69,8 @@
         {% if page_obj.has_previous %}
           <li class="page-item">
             <a class="page-link"
-               href="?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
-               hx-get="{% url 'tickets:list' %}?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
+               href="?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
+               hx-get="{% url 'tickets:list' %}?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
                hx-target="#ticket-table"
                hx-push-url="true">Trước</a>
           </li>
@@ -76,8 +83,8 @@
         {% if page_obj.has_next %}
           <li class="page-item">
             <a class="page-link"
-               href="?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
-               hx-get="{% url 'tickets:list' %}?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}"
+               href="?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
+               hx-get="{% url 'tickets:list' %}?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
                hx-target="#ticket-table"
                hx-push-url="true">Sau</a>
           </li>

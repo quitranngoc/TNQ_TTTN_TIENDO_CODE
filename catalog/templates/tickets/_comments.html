@@ -1,44 +1,82 @@
-<h6 class="fw-bold mb-3"><i class="bi bi-chat-left-text me-1"></i>Bình luận trao đổi ({{ comments|length }})</h6>
+<h2 class="card-section-title"><i class="bi bi-chat-left-text me-1"></i>Bình luận trao đổi ({{ comments|length }})</h2>
 
 <div class="mb-3">
   {% for comment in comments %}
-    <div class="border rounded p-3 mb-2 bg-light">
-      <div class="d-flex justify-content-between small mb-1">
-        <strong>
+    <div class="comment-item">
+      <div class="d-flex justify-content-between align-items-center small mb-1 gap-2">
+        <strong style="font-size:12.5px;">
           {% if comment.author %}
             {{ comment.author.get_full_name|default:comment.author.username }}
           {% else %}
             Ẩn danh
           {% endif %}
         </strong>
-        <span class="text-muted">{{ comment.created_at|date:"d/m/Y H:i" }}</span>
+        <div class="d-flex align-items-center gap-2">
+          <span class="text-muted" style="font-size:11.5px;">{{ comment.created_at|date:"d/m/Y H:i" }}</span>
+          {% if is_manager or request.user.is_authenticated and comment.author_id == request.user.id %}
+            <form hx-post="{% url 'tickets:delete-comment' ticket.pk comment.pk %}"
+                  hx-target="#comments-section"
+                  hx-swap="innerHTML"
+                  hx-confirm="Bạn có chắc muốn xóa bình luận này?"
+                  method="post"
+                  action="{% url 'tickets:delete-comment' ticket.pk comment.pk %}"
+                  class="m-0">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-link text-danger p-0 small text-decoration-none" title="Xóa bình luận">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          {% endif %}
+        </div>
       </div>
-      <div class="small" style="white-space: pre-line;">{{ comment.content }}</div>
+      <div style="font-size:13px; white-space: pre-line;">{{ comment.content }}</div>
     </div>
   {% empty %}
     <p class="text-muted small mb-0">Chưa có bình luận nào cho Ticket này.</p>
   {% endfor %}
 </div>
 
-{% if request.user.is_authenticated %}
+{% if can_comment_or_attach %}
   <form hx-post="{% url 'tickets:add-comment' ticket.pk %}"
         hx-target="#comments-section"
         hx-swap="innerHTML"
+        hx-encoding="multipart/form-data"
+        enctype="multipart/form-data"
         method="post"
         action="{% url 'tickets:add-comment' ticket.pk %}">
     {% csrf_token %}
+    {% if comment_form.non_field_errors %}
+      <div class="alert alert-danger py-2 small mb-2">
+        {{ comment_form.non_field_errors|join:", " }}
+      </div>
+    {% endif %}
     <div class="mb-2">
       {{ comment_form.content }}
       {% if comment_form.content.errors %}
         <div class="text-danger small mt-1">{{ comment_form.content.errors|join:", " }}</div>
       {% endif %}
     </div>
+    <div class="mb-2">
+      <label for="{{ comment_form.attachment.id_for_label }}" class="form-label small text-muted mb-1">
+        <i class="bi bi-paperclip me-1"></i>{{ comment_form.attachment.label }}
+      </label>
+      {{ comment_form.attachment }}
+      {% if comment_form.attachment.errors %}
+        <div class="text-danger small mt-1">{{ comment_form.attachment.errors|join:", " }}</div>
+      {% endif %}
+    </div>
     <button type="submit" class="btn btn-primary btn-sm">
-      <i class="bi bi-send"></i> Gửi bình luận
+      <i class="bi bi-send me-1"></i>Gửi
     </button>
   </form>
-{% else %}
-  <a href="{% url 'web-login' %}?next={{ request.path }}" class="btn btn-outline-primary btn-sm">
-    Đăng nhập để bình luận
-  </a>
+{% elif ticket.status == 'CLOSED' %}
+  <div class="text-muted small border-top pt-2">
+    <i class="bi bi-lock me-1"></i>Phiếu đã đóng, không thể thêm bình luận mới.
+  </div>
+{% endif %}
+
+{% if refresh_attachments_oob %}
+  <div id="attachments-card" hx-swap-oob="innerHTML">
+    {% include "tickets/_attachments.html" %}
+  </div>
 {% endif %}

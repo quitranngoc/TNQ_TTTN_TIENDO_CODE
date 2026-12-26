@@ -1,32 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Tổng quan | TicketDesk{% endblock %}
 
-{% block extra_head %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-{% endblock %}
-
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div>
-    <h3 class="fw-bold mb-1">Dashboard Tổng quan</h3>
-    <div class="text-muted small">
-      Theo dõi trạng thái xử lý Ticket thời gian thực
-      <span id="statsCacheBadge" class="badge bg-light text-secondary border ms-2">Đang tải...</span>
-    </div>
+    <h1 class="page-title">Dashboard Tổng quan</h1>
+    <p class="page-subtitle">
+      Thống kê trạng thái xử lý Ticket và hiệu suất SLA
+      <span id="statsCacheBadge" class="badge bg-light text-secondary border ms-1">Đang tải...</span>
+    </p>
   </div>
 
-  <div class="d-flex flex-wrap gap-2">
-    <a href="{% url 'tickets:list' %}" class="btn btn-outline-primary btn-sm">
-      <i class="bi bi-search"></i> Lọc & Tìm kiếm (HTMX)
+  <div class="d-flex flex-wrap gap-2 td-page-actions">
+    <a href="{% url 'tickets:create' %}" class="btn btn-primary btn-sm">
+      <i class="bi bi-plus-circle me-1"></i>Tạo Ticket
     </a>
-    <a href="{% url 'tickets:create' %}" class="btn btn-success btn-sm">
-      <i class="bi bi-plus-circle"></i> Tạo Ticket
-    </a>
-    <button class="btn btn-outline-success btn-sm" id="exportExcelBtn" onclick="exportTicketsExcel()">
-      <i class="bi bi-file-earmark-excel"></i> Xuất Excel
+    <button class="btn btn-outline-secondary btn-sm" id="exportExcelBtn" onclick="exportTicketsExcel()">
+      <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel
     </button>
-    <button class="btn btn-primary btn-sm" onclick="loadDashboardStats()">
-      <i class="bi bi-arrow-clockwise"></i> Làm mới
+    <button class="btn btn-outline-secondary btn-sm" onclick="loadDashboardStats()">
+      <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
     </button>
   </div>
 </div>
@@ -36,99 +29,176 @@
   <button type="button" class="btn-close" onclick="document.getElementById('exportAlert').classList.add('d-none')"></button>
 </div>
 
-<div class="stats mb-4">
+<div class="stats mb-3">
   <div class="td-card">
-    <div class="text-muted small">Tổng số Ticket</div>
-    <div class="fs-2 fw-bold text-primary mt-1" id="totalTickets">--</div>
+    <div class="stat-label">Tổng số Ticket</div>
+    <div class="stat-value text-primary" id="totalTickets">--</div>
+    <div class="stat-sub">Toàn bộ phiếu trong hệ thống</div>
   </div>
   <div class="td-card">
-    <div class="text-muted small">Đã xử lý (Resolved / Closed)</div>
-    <div class="fs-2 fw-bold text-success mt-1" id="processedTickets">--</div>
+    <div class="stat-label">Chưa xử lý</div>
+    <div class="stat-value text-warning" id="unprocessedTickets">--</div>
+    <div class="stat-sub">Mới tiếp nhận, đang xử lý, chờ phản hồi</div>
   </div>
   <div class="td-card">
-    <div class="text-muted small">Chưa xử lý</div>
-    <div class="fs-2 fw-bold text-warning mt-1" id="unprocessedTickets">--</div>
+    <div class="stat-label">Đã xử lý</div>
+    <div class="stat-value text-success" id="processedTickets">--</div>
+    <div class="stat-sub">Đã giải quyết hoặc đã đóng</div>
   </div>
   <div class="td-card">
-    <div class="text-muted small">Chi phí trung bình</div>
-    <div class="fs-2 fw-bold mt-1" style="color:#8454df;" id="averageCost">--</div>
+    <div class="stat-label">Đang quá hạn SLA</div>
+    <div class="stat-value text-danger" id="slaOverdueCount">--</div>
+    <div class="stat-sub" id="slaTotalText">Trên tổng số -- phiếu có SLA</div>
+  </div>
+  <div class="td-card">
+    <div class="stat-label">Tỷ lệ đúng hạn SLA</div>
+    <div class="stat-value text-success" id="slaOnTimeRate">--%</div>
+    <div class="stat-sub" id="slaAvgText">SLA trung bình: -- giờ</div>
+  </div>
+  <div class="td-card">
+    <div class="stat-label">Chưa phân công</div>
+    <div class="stat-value" style="color:#7c3aed;" id="unassignedTickets">--</div>
+    <div class="stat-sub">Phiếu đang chờ gán nhân viên xử lý</div>
   </div>
 </div>
 
-<div class="row g-3 mb-4">
+<div class="row g-3 mb-3">
   <div class="col-lg-6">
     <div class="td-card h-100">
-      <h6 class="fw-bold mb-1">Ticket theo trạng thái</h6>
-      <div class="text-muted small mb-3">Phân bố số lượng phiếu theo trạng thái</div>
-      <div style="height:260px;"><canvas id="statusChart"></canvas></div>
+      <h2 class="card-section-title">Phân bố theo trạng thái</h2>
+      <div id="statusBreakdown" class="d-flex flex-column gap-2">
+        <div class="text-muted small">Đang tải số liệu...</div>
+      </div>
     </div>
   </div>
   <div class="col-lg-6">
     <div class="td-card h-100">
-      <h6 class="fw-bold mb-1">Ticket theo nhân viên phụ trách</h6>
-      <div class="text-muted small mb-3">Khối lượng Ticket đã phân công</div>
-      <div style="height:260px;"><canvas id="assigneeChart"></canvas></div>
+      <h2 class="card-section-title">Phân bố theo nhân viên phụ trách</h2>
+      <div id="assigneeBreakdown" class="d-flex flex-column gap-2">
+        <div class="text-muted small">Đang tải số liệu...</div>
+      </div>
     </div>
   </div>
 </div>
 
-<div class="td-card">
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <h6 class="fw-bold mb-0">Ticket mới nhất</h6>
-    <a href="{% url 'tickets:list' %}" class="btn btn-link btn-sm text-decoration-none p-0">Xem tất cả →</a>
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="td-card h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+        <h2 class="mb-0" style="font-size:14px; font-weight:600;">Ticket mới nhất</h2>
+        <a href="{% url 'tickets:list' %}" class="btn btn-link btn-sm text-decoration-none p-0">Xem tất cả →</a>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead>
+            <tr>
+              <th class="col-optional">ID</th>
+              <th>Tiêu đề</th>
+              <th>Trạng thái</th>
+              <th class="col-optional">Phụ trách</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ticket in recent_tickets %}
+              <tr>
+                <td class="col-optional text-muted" title="{{ ticket.pk }}">#{{ ticket.short_code }}</td>
+                <td class="td-wrap-text">
+                  <a href="{% url 'tickets:detail' ticket.pk %}" class="fw-medium text-decoration-none">
+                    {{ ticket.title }}
+                  </a>
+                  {% if ticket.is_overdue %}
+                    <span class="badge td-badge-overdue ms-1">Quá hạn SLA</span>
+                  {% endif %}
+                </td>
+                <td><span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span></td>
+                <td class="col-optional">
+                  {% if ticket.assignee %}
+                    {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
+                  {% else %}
+                    <span class="text-muted">Chưa phân công</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="4" class="text-center text-muted py-3">Chưa có Ticket nào.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>Tiêu đề</th>
-          <th class="col-optional">Danh mục</th>
-          <th>Trạng thái</th>
-          <th class="col-optional">Người phụ trách</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for ticket in recent_tickets %}
-          <tr>
-            <td>#{{ ticket.pk }}</td>
-            <td>
-              <a href="{% url 'tickets:detail' ticket.pk %}" class="fw-semibold text-decoration-none">
-                {{ ticket.title }}
-              </a>
-            </td>
-            <td class="col-optional">{{ ticket.category.name|default:"Chưa phân loại" }}</td>
-            <td><span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span></td>
-            <td class="col-optional">
-              {% if ticket.assignee %}
-                {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
-              {% else %}
-                Chưa phân công
-              {% endif %}
-            </td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="5" class="text-center text-muted py-3">Chưa có Ticket nào.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="col-lg-5">
+    <div class="td-card h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+        <h2 class="mb-0" style="font-size:14px; font-weight:600;">
+          <i class="bi bi-file-earmark-spreadsheet text-success me-1"></i>Lịch sử xuất báo cáo Excel gần đây
+        </h2>
+        <span class="text-muted small">{{ recent_exports|length }} bản</span>
+      </div>
+      {% if recent_exports %}
+        <div class="table-responsive">
+          <table class="table table-hover align-middle">
+            <thead>
+              <tr>
+                <th>Mã</th>
+                <th>Trạng thái</th>
+                <th class="col-optional">Thời gian</th>
+                <th>Tải</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for job in recent_exports %}
+                <tr>
+                  <td class="text-muted" title="{{ job.pk }}">#{{ job.pk|stringformat:"s"|slice:"-4:"|upper }}</td>
+                  <td>
+                    {% if job.status == 'COMPLETED' %}
+                      <span class="badge bg-success-subtle text-success">Hoàn tất</span>
+                    {% elif job.status == 'FAILED' %}
+                      <span class="badge bg-danger-subtle text-danger">Thất bại</span>
+                    {% else %}
+                      <span class="badge bg-warning-subtle text-warning">{{ job.get_status_display }}</span>
+                    {% endif %}
+                  </td>
+                  <td class="col-optional text-muted">{{ job.created_at|date:"d/m H:i" }}</td>
+                  <td>
+                    {% if job.status == 'COMPLETED' and job.file %}
+                      <a href="/api/v1/exports/{{ job.pk }}/download/" class="btn btn-outline-success btn-sm">
+                        <i class="bi bi-download"></i>
+                      </a>
+                    {% else %}
+                      <span class="text-muted small">-</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-muted small mb-0">Chưa có lịch sử xuất Excel nào. Bấm "Xuất Excel" để tạo báo cáo.</p>
+      {% endif %}
+    </div>
   </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-let statusChart = null;
-let assigneeChart = null;
-
-const STATUS_NAMES = {
-  OPEN: "Mở",
-  IN_PROGRESS: "Đang xử lý",
-  PENDING: "Chờ phản hồi",
-  RESOLVED: "Đã giải quyết",
-  CLOSED: "Đã đóng"
+const STATUS_META = {
+  OPEN: { label: "Mới tiếp nhận", color: "#94a3b8" },
+  IN_PROGRESS: { label: "Đang xử lý", color: "#3b82f6" },
+  PENDING: { label: "Chờ phản hồi", color: "#64748b" },
+  RESOLVED: { label: "Đã giải quyết", color: "#22c55e" },
+  CLOSED: { label: "Đã đóng", color: "#cbd5e1" }
 };
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
+}
 
 function getCookie(name) {
   for (let cookie of document.cookie.split(";")) {
@@ -144,6 +214,59 @@ function showExportAlert(message, type = "info") {
   const box = document.getElementById("exportAlert");
   box.className = `alert alert-${type} alert-dismissible fade show mb-3`;
   document.getElementById("exportAlertText").textContent = message;
+}
+
+function renderStatusBreakdown(statuses, total) {
+  const container = document.getElementById("statusBreakdown");
+  if (!statuses.length || total === 0) {
+    container.innerHTML = '<div class="text-muted small">Chưa có dữ liệu thống kê.</div>';
+    return;
+  }
+  const map = {};
+  statuses.forEach(item => { map[item.status] = Number(item.total || 0); });
+
+  const order = ["OPEN", "IN_PROGRESS", "PENDING", "RESOLVED", "CLOSED"];
+  container.innerHTML = order.map(code => {
+    const count = map[code] || 0;
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    const meta = STATUS_META[code] || { label: code, color: "#2563eb" };
+    return `
+      <div>
+        <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:12.5px;">
+          <span>${escapeHtml(meta.label)}</span>
+          <span class="text-muted"><strong class="text-dark">${count}</strong> (${pct}%)</span>
+        </div>
+        <div class="td-bar-track">
+          <div class="td-bar-fill" style="width:${pct}%; background:${meta.color};"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderAssigneeBreakdown(assignees, total) {
+  const container = document.getElementById("assigneeBreakdown");
+  if (!assignees.length || total === 0) {
+    container.innerHTML = '<div class="text-muted small">Chưa có dữ liệu phân công.</div>';
+    return;
+  }
+  container.innerHTML = assignees.map(item => {
+    const count = Number(item.total || 0);
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    const name = item.assignee_full_name || item["assignee__username"] || "Chưa phân công";
+    const color = item["assignee__username"] ? "#2563eb" : "#94a3b8";
+    return `
+      <div>
+        <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:12.5px;">
+          <span class="text-truncate me-2">${escapeHtml(name)}</span>
+          <span class="text-muted text-nowrap"><strong class="text-dark">${count}</strong> phiếu (${pct}%)</span>
+        </div>
+        <div class="td-bar-track">
+          <div class="td-bar-fill" style="width:${pct}%; background:${color};"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
 }
 
 async function loadDashboardStats() {
@@ -165,43 +288,27 @@ async function loadDashboardStats() {
     document.getElementById("totalTickets").textContent = total;
     document.getElementById("processedTickets").textContent = processed;
     document.getElementById("unprocessedTickets").textContent = total - processed;
-    document.getElementById("averageCost").textContent =
-      Number(overview.average_cost || 0).toLocaleString("vi-VN") + " đ";
+    document.getElementById("unassignedTickets").textContent = Number(
+      overview.unassigned_tickets || 0
+    );
+
+    const sla = data.sla || {};
+    document.getElementById("slaOverdueCount").textContent = Number(sla.overdue_count || 0);
+    document.getElementById("slaTotalText").textContent =
+      `Trên tổng số ${Number(sla.total_with_sla || 0)} phiếu có SLA`;
+    document.getElementById("slaOnTimeRate").textContent =
+      `${Number(sla.on_time_rate ?? 100)}%`;
+    document.getElementById("slaAvgText").textContent =
+      `SLA trung bình: ${Number(sla.avg_sla_hours || 0)} giờ`;
 
     const badge = document.getElementById("statsCacheBadge");
     badge.textContent = `${result.cached ? "Cache HIT" : "Cache MISS"} · ${result.response_time_ms} ms`;
     badge.className = result.cached
-      ? "badge bg-success-subtle text-success border ms-2"
-      : "badge bg-warning-subtle text-warning border ms-2";
+      ? "badge bg-success-subtle text-success border ms-1"
+      : "badge bg-warning-subtle text-warning border ms-1";
 
-    if (statusChart) statusChart.destroy();
-    statusChart = new Chart(document.getElementById("statusChart"), {
-      type: "doughnut",
-      data: {
-        labels: statuses.map(i => STATUS_NAMES[i.status] || i.status),
-        datasets: [{
-          data: statuses.map(i => Number(i.total)),
-          backgroundColor: ["#f5a623", "#2878e5", "#8454df", "#1eae64", "#64748b"],
-          borderWidth: 0
-        }]
-      },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
-    });
-
-    if (assigneeChart) assigneeChart.destroy();
-    assigneeChart = new Chart(document.getElementById("assigneeChart"), {
-      type: "bar",
-      data: {
-        labels: assignees.map(i => i.assignee_full_name || i["assignee__username"] || "Chưa phân công"),
-        datasets: [{ label: "Số Ticket", data: assignees.map(i => Number(i.total)), backgroundColor: "#2878e5", borderRadius: 6 }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-        plugins: { legend: { display: false } }
-      }
-    });
+    renderStatusBreakdown(statuses, total);
+    renderAssigneeBreakdown(assignees, total);
   } catch (err) {
     console.error("Lỗi tải thống kê:", err);
   }
@@ -217,7 +324,7 @@ async function exportTicketsExcel() {
       headers: { "X-CSRFToken": getCookie("csrftoken") }
     });
     if (startRes.status === 401 || startRes.status === 403) {
-      showExportAlert("Vui lòng đăng nhập trước khi xuất báo cáo Excel.", "warning");
+      showExportAlert("Chỉ Nhân viên hỗ trợ hoặc Quản lý mới có quyền xuất báo cáo Excel.", "warning");
       return;
     }
     const startData = await startRes.json();

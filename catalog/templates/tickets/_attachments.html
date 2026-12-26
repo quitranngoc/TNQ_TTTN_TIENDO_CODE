@@ -1,0 +1,50 @@
+<h2 class="card-section-title"><i class="bi bi-paperclip me-1"></i>Tệp đính kèm ({{ attachments|length }})</h2>
+
+{% if attachments %}
+  <ul class="list-group list-group-flush mb-3">
+    {% for att in attachments %}
+      <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center gap-2">
+        <div class="text-truncate" style="min-width:0; flex:1;">
+          <a href="{{ att.file.url }}" target="_blank" class="text-decoration-none fw-medium" style="font-size:12.5px;">
+            {{ att.file.name }}
+          </a>
+          <div class="text-muted" style="font-size:11px;">
+            {{ att.size|filesizeformat }} · {% if att.uploaded_by %}{{ att.uploaded_by.get_full_name|default:att.uploaded_by.username }}{% else %}-{% endif %}
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+          <a href="{{ att.file.url }}" target="_blank" class="btn btn-outline-secondary btn-sm">Tải</a>
+          {% if is_manager or request.user.is_authenticated and att.uploaded_by_id == request.user.id %}
+            <form method="post"
+                  action="{% url 'tickets:delete-attachment' ticket.pk att.pk %}"
+                  class="m-0"
+                  onsubmit="return confirm('Xóa tệp đính kèm này?');">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-outline-danger btn-sm" title="Xóa tệp">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="text-muted small mb-3">Chưa có tệp đính kèm.</p>
+{% endif %}
+
+{% if can_comment_or_attach %}
+  <form method="post" enctype="multipart/form-data" action="{% url 'tickets:upload-attachment' ticket.pk %}">
+    {% csrf_token %}
+    <div class="mb-2">
+      {{ attachment_form.file }}
+    </div>
+    <button type="submit" class="btn btn-outline-primary btn-sm w-100">
+      <i class="bi bi-upload me-1"></i>Tải tệp lên
+    </button>
+  </form>
+{% elif ticket.status == 'CLOSED' %}
+  <div class="text-muted small border-top pt-2">
+    <i class="bi bi-lock me-1"></i>Phiếu đã đóng, không thể tải thêm tệp.
+  </div>
+{% endif %}

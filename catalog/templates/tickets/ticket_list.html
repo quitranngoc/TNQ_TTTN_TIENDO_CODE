@@ -1,16 +1,33 @@
 {% extends "base.html" %}
-{% block title %}Danh sách Ticket | TicketDesk{% endblock %}
+{% block title %}{% if is_staff_or_manager %}Danh sách Ticket{% else %}Phiếu yêu cầu của tôi{% endif %} | TicketDesk{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div>
-    <h3 class="fw-bold mb-1">Danh sách Ticket</h3>
-    <p class="text-muted small mb-0">Tìm kiếm và lọc động bằng HTMX không tải lại trang</p>
+    <h1 class="page-title">{% if is_staff_or_manager %}Danh sách Ticket{% else %}Phiếu yêu cầu của tôi{% endif %}</h1>
+    <p class="page-subtitle">Theo dõi, tìm kiếm và lọc nhanh các phiếu yêu cầu hỗ trợ</p>
   </div>
-  <a href="{% url 'tickets:create' %}" class="btn btn-success btn-sm">
-    <i class="bi bi-plus-circle"></i> Tạo Ticket mới
+  <a href="{% url 'tickets:create' %}" class="btn btn-primary btn-sm">
+    <i class="bi bi-plus-circle me-1"></i>Tạo Ticket mới
   </a>
 </div>
+
+{% if is_staff_or_manager %}
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <a href="{% url 'tickets:list' %}"
+       class="btn btn-sm {% if not filters.scope %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-list-ul me-1"></i>Tất cả phiếu
+    </a>
+    <a href="{% url 'tickets:list' %}?scope=created"
+       class="btn btn-sm {% if filters.scope == 'created' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-send me-1"></i>Phiếu tôi gửi
+    </a>
+    <a href="{% url 'tickets:list' %}?scope=assigned"
+       class="btn btn-sm {% if filters.scope == 'assigned' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-person-check me-1"></i>Giao cho tôi
+    </a>
+  </div>
+{% endif %}
 
 <div class="td-card mb-3">
   <form id="ticket-filter-form"
@@ -20,12 +37,16 @@
         hx-push-url="true"
         hx-indicator="#search-spinner">
 
+    {% if filters.scope %}
+      <input type="hidden" name="scope" value="{{ filters.scope }}">
+    {% endif %}
+
     <div class="col-md-4">
-      <label class="form-label small text-muted mb-1">Tìm kiếm</label>
+      <label class="form-label">Tìm kiếm</label>
       <input type="search"
              name="q"
              value="{{ filters.q }}"
-             class="form-control"
+             class="form-control form-control-sm"
              placeholder="Nhập tiêu đề, mô tả hoặc phòng ban..."
              hx-get="{% url 'tickets:list' %}"
              hx-trigger="input changed delay:300ms, search"
@@ -36,9 +57,9 @@
     </div>
 
     <div class="col-md-2 col-sm-6">
-      <label class="form-label small text-muted mb-1">Trạng thái</label>
+      <label class="form-label">Trạng thái</label>
       <select name="status"
-              class="form-select"
+              class="form-select form-select-sm"
               hx-get="{% url 'tickets:list' %}"
               hx-trigger="change"
               hx-target="#ticket-table"
@@ -52,9 +73,9 @@
     </div>
 
     <div class="col-md-2 col-sm-6">
-      <label class="form-label small text-muted mb-1">Danh mục</label>
+      <label class="form-label">Danh mục</label>
       <select name="category"
-              class="form-select"
+              class="form-select form-select-sm"
               hx-get="{% url 'tickets:list' %}"
               hx-trigger="change"
               hx-target="#ticket-table"
@@ -68,9 +89,9 @@
     </div>
 
     <div class="col-md-2 col-sm-6">
-      <label class="form-label small text-muted mb-1">Độ ưu tiên</label>
+      <label class="form-label">Độ ưu tiên</label>
       <select name="priority"
-              class="form-select"
+              class="form-select form-select-sm"
               hx-get="{% url 'tickets:list' %}"
               hx-trigger="change"
               hx-target="#ticket-table"
@@ -84,9 +105,9 @@
     </div>
 
     <div class="col-md-2 col-sm-6">
-      <label class="form-label small text-muted mb-1">Người phụ trách</label>
+      <label class="form-label">Người phụ trách</label>
       <select name="assignee"
-              class="form-select"
+              class="form-select form-select-sm"
               hx-get="{% url 'tickets:list' %}"
               hx-trigger="change"
               hx-target="#ticket-table"

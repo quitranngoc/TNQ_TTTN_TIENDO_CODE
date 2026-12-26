@@ -8,5 +8,6 @@ db.sqlite3
 media/
 staticfiles/
 .venv/
+.vscode/
 backups/
 *.dump

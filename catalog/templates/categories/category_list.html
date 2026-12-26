@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Quản lý Danh mục | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h1 class="page-title">Quản lý Danh mục sự cố</h1>
+    <p class="page-subtitle">Thêm, chỉnh sửa hoặc ẩn các nhóm phân loại Ticket (chỉ dành cho Quản lý)</p>
+  </div>
+  <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Danh sách Ticket</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="td-card">
+      <h2 class="card-section-title">Danh sách danh mục ({{ categories|length }})</h2>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead>
+            <tr>
+              <th class="col-optional">ID</th>
+              <th>Tên danh mục</th>
+              <th class="col-optional">Mô tả</th>
+              <th>Số Ticket</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cat in categories %}
+              <tr>
+                <td class="col-optional text-muted" title="{{ cat.pk }}">#{{ cat.pk|stringformat:"s"|slice:"-4:"|upper }}</td>
+                <td class="fw-medium">{{ cat.name }}</td>
+                <td class="col-optional text-muted small">{{ cat.description|default:"-" }}</td>
+                <td><span class="badge bg-light text-dark border">{{ cat.ticket_count }}</span></td>
+                <td>
+                  {% if cat.is_active %}
+                    <span class="badge bg-success-subtle text-success">Đang hoạt động</span>
+                  {% else %}
+                    <span class="badge bg-secondary-subtle text-secondary">Tạm ẩn</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="d-flex gap-1">
+                    <a href="{% url 'categories-edit' cat.pk %}" class="btn btn-outline-primary btn-sm">Sửa</a>
+                    <form method="post"
+                          action="{% url 'categories-delete' cat.pk %}"
+                          class="m-0"
+                          onsubmit="return confirm('Xóa danh mục {{ cat.name }}?');">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-outline-danger btn-sm">Xóa</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="6" class="text-center text-muted py-4">Chưa có danh mục nào.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="td-card">
+      <h2 class="card-section-title"><i class="bi bi-plus-circle text-success me-1"></i>Thêm danh mục mới</h2>
+      <form method="post" action="{% url 'categories-list' %}">
+        {% csrf_token %}
+        <div class="mb-3">
+          <label for="{{ form.name.id_for_label }}" class="form-label">{{ form.name.label }} *</label>
+          {{ form.name }}
+          {% if form.name.errors %}<div class="text-danger small mt-1">{{ form.name.errors|join:", " }}</div>{% endif %}
+        </div>
+        <div class="mb-3">
+          <label for="{{ form.description.id_for_label }}" class="form-label">{{ form.description.label }}</label>
+          {{ form.description }}
+        </div>
+        <div class="form-check mb-3">
+          {{ form.is_active }}
+          <label for="{{ form.is_active.id_for_label }}" class="form-check-label small">{{ form.is_active.label }}</label>
+        </div>
+        <button type="submit" class="btn btn-success btn-sm w-100">
+          <i class="bi bi-check-lg me-1"></i>Thêm danh mục
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

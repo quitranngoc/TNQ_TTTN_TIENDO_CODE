@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Hồ sơ cá nhân | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h1 class="page-title">Hồ sơ cá nhân</h1>
+    <p class="page-subtitle">
+      Tài khoản: <strong>{{ request.user.username }}</strong> · Vai trò:
+      <span class="badge bg-primary-subtle text-primary border">{{ user_role_display }}</span>
+    </p>
+  </div>
+  <a href="{% url 'tickets:list' %}" class="btn btn-outline-secondary btn-sm">← Danh sách Ticket</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="td-card h-100">
+      <h2 class="card-section-title"><i class="bi bi-person-vcard text-primary me-2"></i>Thông tin cá nhân</h2>
+      <form method="post" action="{% url 'web-profile' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_profile">
+        <div class="row g-2 mb-3">
+          <div class="col-sm-7">
+            <label for="{{ profile_form.first_name.id_for_label }}" class="form-label">{{ profile_form.first_name.label }}</label>
+            {{ profile_form.first_name }}
+            {% if profile_form.first_name.errors %}
+              <div class="text-danger small mt-1">{{ profile_form.first_name.errors|join:", " }}</div>
+            {% endif %}
+          </div>
+          <div class="col-sm-5">
+            <label for="{{ profile_form.last_name.id_for_label }}" class="form-label">{{ profile_form.last_name.label }}</label>
+            {{ profile_form.last_name }}
+            {% if profile_form.last_name.errors %}
+              <div class="text-danger small mt-1">{{ profile_form.last_name.errors|join:", " }}</div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="mb-3">
+          <label for="{{ profile_form.email.id_for_label }}" class="form-label">{{ profile_form.email.label }}</label>
+          {{ profile_form.email }}
+          {% if profile_form.email.errors %}
+            <div class="text-danger small mt-1">{{ profile_form.email.errors|join:", " }}</div>
+          {% endif %}
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-check-lg me-1"></i>Lưu thông tin
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="td-card h-100">
+      <h2 class="card-section-title"><i class="bi bi-shield-lock text-warning me-2"></i>Đổi mật khẩu</h2>
+      <form method="post" action="{% url 'web-profile' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="change_password">
+        {% for field in password_form %}
+          <div class="mb-3">
+            <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
+            <div class="input-group">
+              {{ field }}
+              <button type="button"
+                      class="btn btn-outline-secondary td-eye-toggle"
+                      data-target="{{ field.id_for_label }}"
+                      aria-label="Hiện hoặc ẩn mật khẩu"
+                      title="Hiện / Ẩn mật khẩu">
+                <i class="bi bi-eye"></i>
+              </button>
+            </div>
+            {% if field.errors %}
+              <div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-warning btn-sm">
+          <i class="bi bi-key me-1"></i>Đổi mật khẩu
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.querySelectorAll(".td-eye-toggle").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const input = document.getElementById(btn.dataset.target);
+      if (!input) return;
+      const showing = input.type === "text";
+      input.type = showing ? "password" : "text";
+      btn.innerHTML = showing ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
+    });
+  });
+</script>
+{% endblock %}

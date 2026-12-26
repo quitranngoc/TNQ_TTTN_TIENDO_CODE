@@ -1,4 +1,5 @@
 import time
+import uuid
 
 from django.contrib.auth import get_user_model, login, logout
 from django.db import connection
@@ -7,14 +8,20 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, permissions, status, views, viewsets
-from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Category, ExportJob, Ticket, UserProfile
-from .permissions import CategoryPermission, IsManagerUser, TicketPermission
+from .models import Category, ExportJob, Ticket, TicketHistory, get_user_role
+from .models import User as CatalogUser
+from .permissions import (
+    CategoryPermission,
+    IsManagerUser,
+    IsSupportStaffOrManager,
+    TicketPermission,
+)
 from .serializers import (
     AssigneeSerializer,
     AttachmentSerializer,
@@ -22,6 +29,7 @@ from .serializers import (
     ExportJobSerializer,
     LoginSerializer,
     RegisterSerializer,
+    TicketHistorySerializer,
     TicketListSerializer,
     TicketSerializer,
     UserSerializer,
@@ -35,16 +43,25 @@ from .services import (
     get_ticket_list,
     get_ticket_statistics_with_cache_info,
     invalidate_ticket_statistics,
+    record_ticket_history,
+    schedule_attachment_notification,
     schedule_status_notification,
 )
 
 User = get_user_model()
 
 
+def _parse_uuid(value):
+    if not value:
+        return None
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 class LoginView(views.APIView):
-    """
-    API Đăng nhập: Trả về Token xác thực và thông tin vai trò người dùng
-    """
+    """API Đăng nhập: Trả về cặp JWT (access, refresh) và thông tin vai trò người dùng."""
 
     permission_classes = [permissions.AllowAny]
 
@@ -55,13 +72,14 @@ class LoginView(views.APIView):
         user = serializer.validated_data["user"]
 
         login(request, user)
-        token, _ = Token.objects.get_or_create(user=user)
+        refresh = RefreshToken.for_user(user)
 
         return Response(
             {
                 "success": True,
                 "message": "Đăng nhập thành công.",
-                "token": token.key,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
                 "user": UserSerializer(user).data,
             },
             status=status.HTTP_200_OK,
@@ -69,15 +87,12 @@ class LoginView(views.APIView):
 
 
 class LogoutView(views.APIView):
-    """
-    API Đăng xuất: Thu hồi Token và xóa session
-    """
+    """API Đăng xuất: Xóa phiên đăng nhập session (client tự xóa JWT phía ứng dụng)."""
 
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(tags=["Auth"], request=None, responses={200: None})
     def post(self, request):
-        Token.objects.filter(user=request.user).delete()
         logout(request)
 
         return Response(
@@ -90,9 +105,7 @@ class LogoutView(views.APIView):
 
 
 class MeView(views.APIView):
-    """
-    API Xem thông tin tài khoản và vai trò của người dùng hiện tại
-    """
+    """API Xem thông tin tài khoản và vai trò của người dùng hiện tại."""
 
     permission_classes = [permissions.IsAuthenticated]
 
@@ -108,24 +121,23 @@ class MeView(views.APIView):
 
 
 class RegisterView(views.APIView):
-    """
-    API Đăng ký tài khoản mới (mặc định vai trò Khách)
-    """
+    """API Tạo tài khoản mới nội bộ (chỉ dành cho Quản lý)."""
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsManagerUser]
 
     @extend_schema(tags=["Auth"], request=RegisterSerializer, responses={201: UserSerializer})
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        token, _ = Token.objects.get_or_create(user=user)
+        refresh = RefreshToken.for_user(user)
 
         return Response(
             {
                 "success": True,
-                "message": "Đăng ký tài khoản thành công.",
-                "token": token.key,
+                "message": "Tạo tài khoản thành công.",
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
                 "user": UserSerializer(user).data,
             },
             status=status.HTTP_201_CREATED,
@@ -147,13 +159,12 @@ class TicketViewSet(viewsets.ModelViewSet):
 
     ordering_fields = [
         "title",
-        "estimated_cost",
         "sla_hours",
         "priority",
         "created_at",
     ]
 
-    ordering = ["id"]
+    ordering = ["-created_at"]
 
     filterset_fields = [
         "category",
@@ -161,18 +172,33 @@ class TicketViewSet(viewsets.ModelViewSet):
         "priority",
     ]
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if (
+            self.action == "list"
+            and user
+            and user.is_authenticated
+            and get_user_role(user) == CatalogUser.ROLE_EMPLOYEE
+        ):
+            return qs.filter(created_by=user)
+        return qs
+
     def perform_create(self, serializer):
         data = serializer.validated_data
 
         try:
             created_by = self.request.user if self.request.user.is_authenticated else None
+            is_employee = (
+                created_by is not None and get_user_role(created_by) == CatalogUser.ROLE_EMPLOYEE
+            )
+            sla_hours = None if is_employee else data.get("sla_hours")
             ticket = create_ticket(
                 title=data["title"],
                 department=data.get("department", ""),
                 description=data.get("description", ""),
-                sla_hours=data.get("sla_hours"),
+                sla_hours=sla_hours,
                 priority=data.get("priority", "MEDIUM"),
-                estimated_cost=data.get("estimated_cost", 0),
                 category=data.get("category"),
                 is_active=data.get("is_active", True),
                 created_by=created_by,
@@ -181,14 +207,29 @@ class TicketViewSet(viewsets.ModelViewSet):
             serializer.instance = ticket
 
         except ValueError as e:
-            raise ValidationError({"estimated_cost": str(e)})
+            raise ValidationError({"sla_hours": str(e)})
 
     def perform_update(self, serializer):
         old_status = serializer.instance.status
+        old_status_display = serializer.instance.get_status_display()
         ticket = serializer.save()
         invalidate_ticket_statistics()
         if ticket.status != old_status:
+            record_ticket_history(
+                ticket,
+                actor=self.request.user,
+                action=TicketHistory.ACTION_STATUS_CHANGED,
+                old_value=old_status_display,
+                new_value=ticket.get_status_display(),
+            )
             schedule_status_notification(ticket.pk)
+        else:
+            record_ticket_history(
+                ticket,
+                actor=self.request.user,
+                action=TicketHistory.ACTION_UPDATED,
+                note=ticket.title,
+            )
 
     def perform_destroy(self, instance):
         instance.delete()
@@ -198,7 +239,9 @@ class TicketViewSet(viewsets.ModelViewSet):
         request={
             "application/json": {
                 "type": "object",
-                "properties": {"assignee_id": {"type": "integer", "nullable": True}},
+                "properties": {
+                    "assignee_id": {"type": "string", "format": "uuid", "nullable": True}
+                },
             }
         },
         responses={200: TicketSerializer},
@@ -216,10 +259,13 @@ class TicketViewSet(viewsets.ModelViewSet):
         if assignee_id is None:
             assignee = None
         else:
-            assignee = get_object_or_404(User, pk=assignee_id, is_active=True)
+            parsed_id = _parse_uuid(assignee_id)
+            if not parsed_id:
+                raise ValidationError({"assignee_id": "assignee_id phải là UUID hợp lệ."})
+            assignee = get_object_or_404(User, pk=parsed_id, is_active=True)
 
         try:
-            updated = assign_ticket(ticket.pk, assignee)
+            updated = assign_ticket(ticket.pk, assignee, actor=request.user)
         except (TicketClosedError, InvalidAssigneeError) as exc:
             raise ValidationError({"assignee": str(exc)})
 
@@ -238,22 +284,70 @@ class TicketViewSet(viewsets.ModelViewSet):
         methods=["get", "post"],
         url_path="attachments",
         parser_classes=[MultiPartParser, FormParser],
-        permission_classes=[permissions.IsAuthenticatedOrReadOnly],
+        permission_classes=[permissions.IsAuthenticated],
     )
     def attachments(self, request, pk=None):
-        ticket = self.get_object()
+        ticket = get_object_or_404(
+            Ticket.objects.select_related("category", "created_by", "assignee"), pk=pk
+        )
+        role = get_user_role(request.user)
+        if role == CatalogUser.ROLE_EMPLOYEE and ticket.created_by_id != request.user.pk:
+            return Response(
+                {"detail": "Bạn không có quyền truy cập tệp của Ticket này."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         if request.method == "GET":
             qs = ticket.attachments.select_related("uploaded_by").all()
             serializer = AttachmentSerializer(qs, many=True, context={"request": request})
             return Response(serializer.data, status=status.HTTP_200_OK)
 
+        if ticket.status == Ticket.STATUS_CLOSED and role != CatalogUser.ROLE_ADMIN:
+            return Response(
+                {"detail": "Ticket đã đóng, không thể tải thêm tệp đính kèm."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = AttachmentSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         attachment = serializer.save(ticket=ticket, uploaded_by=request.user)
+        record_ticket_history(
+            ticket,
+            actor=request.user,
+            action=TicketHistory.ACTION_ATTACHMENT_ADDED,
+            new_value=attachment.file.name,
+        )
+        schedule_attachment_notification(ticket.pk, attachment.pk)
         return Response(
             AttachmentSerializer(attachment, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+    @extend_schema(
+        tags=["Tickets"],
+        responses={200: TicketHistorySerializer(many=True)},
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="history",
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def history(self, request, pk=None):
+        ticket = get_object_or_404(
+            Ticket.objects.select_related("category", "created_by", "assignee"), pk=pk
+        )
+        if (
+            get_user_role(request.user) == CatalogUser.ROLE_EMPLOYEE
+            and ticket.created_by_id != request.user.pk
+        ):
+            return Response(
+                {"detail": "Bạn không có quyền xem lịch sử Ticket này."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        qs = ticket.histories.select_related("actor").all()
+        serializer = TicketHistorySerializer(qs, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
@@ -267,16 +361,14 @@ class CategoryViewSet(viewsets.ModelViewSet):
     ]
 
     search_fields = ["name", "description"]
-    ordering_fields = ["name", "id"]
-    ordering = ["id"]
+    ordering_fields = ["name"]
+    ordering = ["name"]
 
 
 class DashboardStatisticsView(views.APIView):
-    """
-    API thong ke Ticket (co cache + do thoi gian phan hoi)
-    """
+    """API thống kê Ticket (có cache + đo thời gian phản hồi)."""
 
-    permission_classes = [TicketPermission]
+    permission_classes = [IsSupportStaffOrManager]
 
     @extend_schema(tags=["Dashboard"], responses={200: dict})
     def get(self, request):
@@ -299,7 +391,7 @@ class DashboardStatisticsView(views.APIView):
 
 
 class DashboardTicketListView(views.APIView):
-    permission_classes = [TicketPermission]
+    permission_classes = [IsSupportStaffOrManager]
 
     @extend_schema(
         tags=["Dashboard"],
@@ -312,7 +404,7 @@ class DashboardTicketListView(views.APIView):
                 str,
                 description="Trạng thái Ticket (OPEN, IN_PROGRESS, PENDING, RESOLVED, CLOSED)",
             ),
-            OpenApiParameter("assignee", str, description="ID nhân viên hoặc 'unassigned'"),
+            OpenApiParameter("assignee", str, description="UUID nhân viên hoặc 'unassigned'"),
         ],
         responses={200: TicketListSerializer(many=True)},
     )
@@ -322,7 +414,6 @@ class DashboardTicketListView(views.APIView):
         assignee_param = request.query_params.get("assignee")
 
         processed = None
-
         if processed_param is not None:
             if processed_param.lower() == "true":
                 processed = True
@@ -330,23 +421,21 @@ class DashboardTicketListView(views.APIView):
                 processed = False
             else:
                 return Response(
-                    {"success": False, "message": "processed chi nhan true hoac false."},
+                    {"success": False, "message": "processed chỉ nhận true hoặc false."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
         assignee = None
-
         if assignee_param == "unassigned":
             assignee = "unassigned"
-
         elif assignee_param:
-            if not assignee_param.isdigit():
+            parsed_assignee = _parse_uuid(assignee_param)
+            if not parsed_assignee:
                 return Response(
-                    {"success": False, "message": "assignee phai la ID nhan vien hop le."},
+                    {"success": False, "message": "assignee phải là UUID nhân viên hợp lệ."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-
-            assignee = int(assignee_param)
+            assignee = parsed_assignee
 
         tickets = get_ticket_list(
             processed=processed,
@@ -367,21 +456,17 @@ class DashboardTicketListView(views.APIView):
 
 
 class AssigneeListView(views.APIView):
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsSupportStaffOrManager]
 
     @extend_schema(tags=["Employees"], responses={200: AssigneeSerializer(many=True)})
     def get(self, request):
-        users = (
-            User.objects.filter(
-                profile__role__in=[
-                    UserProfile.ROLE_STAFF,
-                    UserProfile.ROLE_MANAGER,
-                ],
-                is_active=True,
-            )
-            .select_related("profile")
-            .order_by("username")
-        )
+        users = User.objects.filter(
+            role__in=[
+                CatalogUser.ROLE_SUPPORT,
+                CatalogUser.ROLE_ADMIN,
+            ],
+            is_active=True,
+        ).order_by("username")
 
         serializer = AssigneeSerializer(users, many=True)
 
@@ -396,9 +481,9 @@ class AssigneeListView(views.APIView):
 
 
 class TicketExportCreateView(views.APIView):
-    """Khoi tao tac vu xuat bao cao Excel chay nen qua Celery."""
+    """Khởi tạo tác vụ xuất báo cáo Excel chạy nền qua Celery."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsSupportStaffOrManager]
 
     @extend_schema(tags=["Exports"], request=None, responses={202: ExportJobSerializer})
     def post(self, request):
@@ -414,13 +499,21 @@ class TicketExportCreateView(views.APIView):
 
 
 class TicketExportDetailView(views.APIView):
-    """Kiem tra trang thai tac vu xuat bao cao Excel."""
+    """Kiểm tra trạng thái tác vụ xuất báo cáo Excel."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsSupportStaffOrManager]
 
     @extend_schema(tags=["Exports"], responses={200: ExportJobSerializer})
     def get(self, request, job_id):
         job = get_object_or_404(ExportJob, pk=job_id)
+        if (
+            get_user_role(request.user) != CatalogUser.ROLE_ADMIN
+            and job.created_by_id != request.user.pk
+        ):
+            return Response(
+                {"detail": "Bạn chỉ có thể xem tác vụ xuất báo cáo của chính mình."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         return Response(
             {
                 "success": True,
@@ -431,13 +524,21 @@ class TicketExportDetailView(views.APIView):
 
 
 class TicketExportDownloadView(views.APIView):
-    """Tai tep bao cao Excel khi tac vu da hoan tat."""
+    """Tải tệp báo cáo Excel khi tác vụ đã hoàn tất."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsSupportStaffOrManager]
 
     @extend_schema(tags=["Exports"], responses={200: bytes})
     def get(self, request, job_id):
         job = get_object_or_404(ExportJob, pk=job_id)
+        if (
+            get_user_role(request.user) != CatalogUser.ROLE_ADMIN
+            and job.created_by_id != request.user.pk
+        ):
+            return Response(
+                {"detail": "Bạn chỉ có thể tải báo cáo của chính mình."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if job.status != ExportJob.STATUS_COMPLETED or not job.file:
             return Response(
                 {

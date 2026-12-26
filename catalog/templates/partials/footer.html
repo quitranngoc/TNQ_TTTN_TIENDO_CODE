@@ -1,0 +1,25 @@
+<footer class="td-footer">
+  <div class="container td-footer-inner">
+    <div class="td-footer-brand">
+      <span class="fw-semibold text-white">
+        <i class="bi bi-headset me-1" style="color:#60a5fa;"></i>TicketDesk
+      </span>
+      <span class="td-footer-sep">·</span>
+      <span>Hệ thống tiếp nhận &amp; xử lý hỗ trợ IT nội bộ</span>
+    </div>
+
+    <div class="td-footer-links">
+      {% if request.user.is_authenticated %}
+        {% if request.user.role == 'support' or request.user.role == 'admin' %}
+          <a href="{% url 'home' %}">Tổng quan</a>
+        {% endif %}
+        <a href="{% url 'tickets:list' %}">Phiếu yêu cầu</a>
+        <a href="{% url 'web-profile' %}">Hồ sơ cá nhân</a>
+      {% else %}
+        <a href="{% url 'web-login' %}">Đăng nhập</a>
+      {% endif %}
+      <span class="td-footer-sep">·</span>
+      <span>&copy; {% now "Y" %} TicketDesk</span>
+    </div>
+  </div>
+</footer>

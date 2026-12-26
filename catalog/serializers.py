@@ -6,38 +6,36 @@ from .models import (
     Category,
     ExportJob,
     Ticket,
-    UserProfile,
+    TicketHistory,
     get_user_role,
+)
+from .models import (
+    User as CatalogUser,
 )
 
 User = get_user_model()
 
 
 class UserSerializer(serializers.ModelSerializer):
-    role = serializers.SerializerMethodField()
-    role_display = serializers.SerializerMethodField()
+    id = serializers.UUIDField(source="user_id", read_only=True)
+    role_display = serializers.CharField(source="get_role_display", read_only=True)
 
     class Meta:
         model = User
         fields = [
             "id",
+            "user_id",
             "username",
             "email",
             "first_name",
             "last_name",
             "role",
             "role_display",
+            "is_active",
             "is_staff",
             "is_superuser",
         ]
-
-    def get_role(self, obj) -> str:
-        return get_user_role(obj)
-
-    def get_role_display(self, obj) -> str:
-        role = get_user_role(obj)
-        role_map = dict(UserProfile.ROLE_CHOICES)
-        return role_map.get(role, "Khách")
+        read_only_fields = ["id", "user_id", "role_display", "is_staff", "is_superuser"]
 
 
 class LoginSerializer(serializers.Serializer):
@@ -49,47 +47,53 @@ class LoginSerializer(serializers.Serializer):
         password = attrs.get("password")
 
         user = authenticate(username=username, password=password)
-        if not user:
-            raise serializers.ValidationError("Tên đăng nhập hoặc mật khẩu không chính xác.")
-
-        if not user.is_active:
-            raise serializers.ValidationError("Tài khoản người dùng đã bị vô hiệu hóa.")
+        if not user or not user.is_active:
+            raise serializers.ValidationError("Tài khoản hoặc mật khẩu không chính xác.")
 
         attrs["user"] = user
         return attrs
 
 
 class RegisterSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="user_id", read_only=True)
     password = serializers.CharField(write_only=True, min_length=6)
+    role = serializers.ChoiceField(
+        choices=CatalogUser.ROLE_CHOICES,
+        required=False,
+        default=CatalogUser.ROLE_EMPLOYEE,
+    )
 
     class Meta:
         model = User
-        fields = ["id", "username", "password", "email"]
+        fields = ["id", "username", "password", "email", "first_name", "last_name", "role"]
 
     def create(self, validated_data):
         password = validated_data.pop("password")
-        user = User.objects.create_user(password=password, **validated_data)
-
-        profile, _ = UserProfile.objects.get_or_create(user=user)
-        profile.role = UserProfile.ROLE_GUEST
-        profile.save(update_fields=["role"])
-        user.profile = profile
-        return user
+        role = validated_data.pop("role", CatalogUser.ROLE_EMPLOYEE)
+        return User.objects.create_user(
+            password=password,
+            role=role,
+            **validated_data,
+        )
 
 
 class CategorySerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="category_id", read_only=True)
+
     class Meta:
         model = Category
         fields = [
             "id",
+            "category_id",
             "name",
             "description",
             "is_active",
         ]
-        read_only_fields = ["id"]
+        read_only_fields = ["id", "category_id"]
 
 
 class TicketSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="ticket_id", read_only=True)
     created_by_name = serializers.ReadOnlyField(source="created_by.username")
     assignee_name = serializers.ReadOnlyField(source="assignee.username")
 
@@ -103,6 +107,7 @@ class TicketSerializer(serializers.ModelSerializer):
         model = Ticket
         fields = [
             "id",
+            "ticket_id",
             "category",
             "title",
             "department",
@@ -110,7 +115,6 @@ class TicketSerializer(serializers.ModelSerializer):
             "priority",
             "status",
             "sla_hours",
-            "estimated_cost",
             "assignee",
             "assignee_name",
             "is_active",
@@ -121,6 +125,7 @@ class TicketSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
+            "ticket_id",
             "created_by",
             "created_at",
             "updated_at",
@@ -133,14 +138,14 @@ class TicketSerializer(serializers.ModelSerializer):
 
             if not request or not request.user.is_authenticated:
                 raise serializers.ValidationError(
-                    {"assignee": "Ban phai dang nhap de phan cong Ticket."}
+                    {"assignee": "Bạn phải đăng nhập để phân công Ticket."}
                 )
 
             current_role = get_user_role(request.user)
 
-            if current_role != UserProfile.ROLE_MANAGER:
+            if current_role != CatalogUser.ROLE_ADMIN:
                 raise serializers.ValidationError(
-                    {"assignee": "Chi quan ly moi co quyen phan cong Ticket."}
+                    {"assignee": "Chỉ Quản lý mới có quyền phân công Ticket."}
                 )
 
             assignee = attrs["assignee"]
@@ -149,22 +154,18 @@ class TicketSerializer(serializers.ModelSerializer):
                 assignee_role = get_user_role(assignee)
 
                 if assignee_role not in [
-                    UserProfile.ROLE_STAFF,
-                    UserProfile.ROLE_MANAGER,
+                    CatalogUser.ROLE_SUPPORT,
+                    CatalogUser.ROLE_ADMIN,
                 ]:
                     raise serializers.ValidationError(
-                        {"assignee": "Nguoi duoc phan cong phai la nhan vien ho tro hoac quan ly."}
+                        {"assignee": "Người được phân công phải là Nhân viên hỗ trợ hoặc Quản lý."}
                     )
 
         return attrs
 
-    def validate_estimated_cost(self, value):
-        if value < 0:
-            raise serializers.ValidationError("Gia khong duoc am.")
-        return value
-
 
 class TicketListSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="ticket_id", read_only=True)
     category_name = serializers.ReadOnlyField(source="category.name")
     assignee_name = serializers.ReadOnlyField(source="assignee.username")
     created_by_name = serializers.ReadOnlyField(source="created_by.username")
@@ -173,6 +174,7 @@ class TicketListSerializer(serializers.ModelSerializer):
         model = Ticket
         fields = [
             "id",
+            "ticket_id",
             "title",
             "category",
             "category_name",
@@ -184,19 +186,19 @@ class TicketListSerializer(serializers.ModelSerializer):
             "assignee_name",
             "created_by",
             "created_by_name",
-            "estimated_cost",
             "created_at",
             "updated_at",
         ]
 
 
 class AssigneeSerializer(serializers.ModelSerializer):
-    role = serializers.CharField(source="profile.role", read_only=True)
+    id = serializers.UUIDField(source="user_id", read_only=True)
 
     class Meta:
         model = User
         fields = [
             "id",
+            "user_id",
             "username",
             "first_name",
             "last_name",
@@ -208,12 +210,14 @@ MAX_ATTACHMENT_SIZE_BYTES = 5 * 1024 * 1024
 
 
 class AttachmentSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="attachment_id", read_only=True)
     uploaded_by_name = serializers.ReadOnlyField(source="uploaded_by.username")
 
     class Meta:
         model = Attachment
         fields = [
             "id",
+            "attachment_id",
             "ticket",
             "file",
             "size",
@@ -221,7 +225,15 @@ class AttachmentSerializer(serializers.ModelSerializer):
             "uploaded_by_name",
             "created_at",
         ]
-        read_only_fields = ["id", "ticket", "size", "uploaded_by", "uploaded_by_name", "created_at"]
+        read_only_fields = [
+            "id",
+            "attachment_id",
+            "ticket",
+            "size",
+            "uploaded_by",
+            "uploaded_by_name",
+            "created_at",
+        ]
 
     def validate_file(self, uploaded_file):
         if uploaded_file.size > MAX_ATTACHMENT_SIZE_BYTES:
@@ -230,6 +242,7 @@ class AttachmentSerializer(serializers.ModelSerializer):
 
 
 class ExportJobSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="export_id", read_only=True)
     created_by_name = serializers.ReadOnlyField(source="created_by.username")
     download_url = serializers.SerializerMethodField()
 
@@ -237,6 +250,7 @@ class ExportJobSerializer(serializers.ModelSerializer):
         model = ExportJob
         fields = [
             "id",
+            "export_id",
             "status",
             "created_by",
             "created_by_name",
@@ -251,3 +265,31 @@ class ExportJobSerializer(serializers.ModelSerializer):
         if obj.status == ExportJob.STATUS_COMPLETED and obj.file:
             return f"/api/v1/exports/{obj.pk}/download/"
         return None
+
+
+class TicketHistorySerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(source="history_id", read_only=True)
+    actor_name = serializers.SerializerMethodField()
+    action_display = serializers.CharField(source="get_action_display", read_only=True)
+
+    class Meta:
+        model = TicketHistory
+        fields = [
+            "id",
+            "history_id",
+            "ticket",
+            "actor",
+            "actor_name",
+            "action",
+            "action_display",
+            "old_value",
+            "new_value",
+            "note",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_actor_name(self, obj) -> str:
+        if not obj.actor:
+            return "Hệ thống"
+        return obj.actor.get_full_name() or obj.actor.username

@@ -1,4 +1,4 @@
-<h6 class="fw-bold mb-3"><i class="bi bi-sliders me-1"></i>Trạng thái & Phân công</h6>
+<h2 class="card-section-title"><i class="bi bi-sliders me-1"></i>Trạng thái &amp; Phân công</h2>
 
 {% if workflow_success %}
   <div class="alert alert-success py-2 small mb-3">{{ workflow_success }}</div>
@@ -8,17 +8,17 @@
 {% endif %}
 
 <div class="mb-3">
-  <div class="small text-muted">Trạng thái hiện tại</div>
-  <span class="status-badge status-{{ ticket.status }} mt-1">{{ ticket.get_status_display }}</span>
+  <div class="stat-label mb-1">Trạng thái hiện tại</div>
+  <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
 </div>
 
 <div class="mb-3">
-  <div class="small text-muted">Người phụ trách</div>
-  <div class="fw-semibold">
+  <div class="stat-label mb-1">Người phụ trách</div>
+  <div class="fw-semibold" style="font-size:13.5px;">
     {% if ticket.assignee %}
       {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
     {% else %}
-      Chưa phân công
+      <span class="text-muted fw-normal">Chưa phân công</span>
     {% endif %}
   </div>
 </div>
@@ -32,7 +32,7 @@
         class="border-top pt-3">
     {% csrf_token %}
     <div class="mb-2">
-      <label class="form-label small text-muted mb-1">Đổi trạng thái</label>
+      <label class="form-label">Đổi trạng thái</label>
       <select name="status" class="form-select form-select-sm">
         {% for val, label in status_choices %}
           <option value="{{ val }}" {% if ticket.status == val %}selected{% endif %}>{{ label }}</option>
@@ -42,7 +42,7 @@
 
     {% if can_assign %}
       <div class="mb-3">
-        <label class="form-label small text-muted mb-1">Phân công nhân viên</label>
+        <label class="form-label">Phân công nhân viên</label>
         <select name="assignee" class="form-select form-select-sm">
           <option value="">Chưa phân công</option>
           {% for emp in employees %}
@@ -55,7 +55,7 @@
     {% endif %}
 
     <button type="submit" class="btn btn-primary btn-sm w-100">
-      <i class="bi bi-check2-circle"></i> Cập nhật (HTMX)
+      <i class="bi bi-check2-circle me-1"></i>Cập nhật
     </button>
   </form>
 {% endif %}
