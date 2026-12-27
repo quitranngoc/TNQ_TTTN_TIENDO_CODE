@@ -966,3 +966,43 @@ def test_admin_edit_user_username_and_reset_random_password(
     new_pwd = pwd_line.split(":", 1)[1].strip()
     employee.refresh_from_db()
     assert employee.check_password(new_pwd) is True
+
+
+def test_login_next_redirect_safety_and_footer_company_info(client):
+    emp = UserFactory(username="emp_next_test", role=CatalogUser.ROLE_EMPLOYEE)
+    emp.set_password("StrongPass123!")
+    emp.save()
+    ticket = TicketFactory(created_by=emp)
+
+    login_html = client.get(f"/login/?next=/tickets/{ticket.pk}/").content.decode("utf-8")
+    assert f'value="/tickets/{ticket.pk}/"' in login_html
+    assert "0917 923 197" in login_html
+    assert "54 Ông Ích Khiêm, Hải Châu, Đà Nẵng" in login_html
+    assert "qtran19052004@gmail.com" in login_html
+    assert "Thứ 2 – Thứ 6 (08:00 – 17:30)" in login_html
+
+    evil_get_html = client.get("/login/?next=https://evil.example/phish").content.decode("utf-8")
+    assert "evil.example" not in evil_get_html
+
+    resp_safe = client.post(
+        "/login/",
+        {
+            "username": emp.username,
+            "password": "StrongPass123!",
+            "next": f"/tickets/{ticket.pk}/",
+        },
+    )
+    assert resp_safe.status_code == 302
+    assert resp_safe["Location"] == f"/tickets/{ticket.pk}/"
+
+    client.logout()
+    resp_evil = client.post(
+        "/login/",
+        {
+            "username": emp.username,
+            "password": "StrongPass123!",
+            "next": "https://evil.example/phish",
+        },
+    )
+    assert resp_evil.status_code == 302
+    assert resp_evil["Location"] == "/tickets/"

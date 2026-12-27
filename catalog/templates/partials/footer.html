@@ -1,25 +1,49 @@
 <footer class="td-footer">
-  <div class="container td-footer-inner">
-    <div class="td-footer-brand">
-      <span class="fw-semibold text-white">
-        <i class="bi bi-headset me-1" style="color:#60a5fa;"></i>TicketDesk
-      </span>
-      <span class="td-footer-sep">·</span>
-      <span>Hệ thống tiếp nhận &amp; xử lý hỗ trợ IT nội bộ</span>
+  <div class="container">
+    <div class="td-footer-inner">
+      <div class="td-footer-brand">
+        <span class="fw-semibold text-white">
+          <i class="bi bi-headset me-1" style="color:#60a5fa;"></i>TicketDesk
+        </span>
+        <span class="td-footer-sep">·</span>
+        <span>Hệ thống tiếp nhận &amp; xử lý hỗ trợ IT nội bộ</span>
+      </div>
+
+      <div class="td-footer-links">
+        {% if request.user.is_authenticated %}
+          {% if request.user.role == 'support' or request.user.role == 'admin' %}
+            <a href="{% url 'home' %}">Tổng quan</a>
+          {% endif %}
+          <a href="{% url 'tickets:list' %}">Phiếu yêu cầu</a>
+          <a href="{% url 'web-profile' %}">Hồ sơ cá nhân</a>
+        {% else %}
+          <a href="{% url 'web-login' %}">Đăng nhập</a>
+        {% endif %}
+        <span class="td-footer-sep">·</span>
+        <span>&copy; {% now "Y" %} TicketDesk</span>
+      </div>
     </div>
 
-    <div class="td-footer-links">
-      {% if request.user.is_authenticated %}
-        {% if request.user.role == 'support' or request.user.role == 'admin' %}
-          <a href="{% url 'home' %}">Tổng quan</a>
-        {% endif %}
-        <a href="{% url 'tickets:list' %}">Phiếu yêu cầu</a>
-        <a href="{% url 'web-profile' %}">Hồ sơ cá nhân</a>
-      {% else %}
-        <a href="{% url 'web-login' %}">Đăng nhập</a>
-      {% endif %}
-      <span class="td-footer-sep">·</span>
-      <span>&copy; {% now "Y" %} TicketDesk</span>
+    <div class="td-footer-contact">
+      <a href="tel:0917923197" class="td-footer-contact-item">
+        <i class="bi bi-telephone-fill"></i>
+        <span>Hotline IT: <strong class="text-light">0917 923 197</strong></span>
+      </a>
+      <span class="td-footer-sep d-none d-sm-inline">·</span>
+      <a href="mailto:qtran19052004@gmail.com" class="td-footer-contact-item">
+        <i class="bi bi-envelope-fill"></i>
+        <span>qtran19052004@gmail.com</span>
+      </a>
+      <span class="td-footer-sep d-none d-md-inline">·</span>
+      <span class="td-footer-contact-item">
+        <i class="bi bi-clock-fill"></i>
+        <span>Thứ 2 – Thứ 6 (08:00 – 17:30)</span>
+      </span>
+      <span class="td-footer-sep d-none d-lg-inline">·</span>
+      <span class="td-footer-contact-item">
+        <i class="bi bi-geo-alt-fill"></i>
+        <span>54 Ông Ích Khiêm, Hải Châu, Đà Nẵng</span>
+      </span>
     </div>
   </div>
 </footer>
