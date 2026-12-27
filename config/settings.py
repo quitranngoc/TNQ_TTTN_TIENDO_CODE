@@ -199,6 +199,8 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 
+SITE_URL = os.environ.get("SITE_URL", "http://localhost:8001").rstrip("/")
+
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@ticketdesk.local")
 
 _webhook_url = os.environ.get("EMAIL_WEBHOOK_URL", "").strip()

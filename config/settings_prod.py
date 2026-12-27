@@ -66,6 +66,12 @@ if _render_hostname:
     if _render_origin not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(_render_origin)
 
+_site_url = os.environ.get("SITE_URL", "").strip()
+if _site_url:
+    SITE_URL = _site_url.rstrip("/")
+elif _render_hostname:
+    SITE_URL = f"https://{_render_hostname}"
+
 if os.environ.get("DATABASE_URL"):
     DATABASES = {
         "default": dj_database_url.parse(

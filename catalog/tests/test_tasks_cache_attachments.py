@@ -601,3 +601,62 @@ def test_webhook_email_backend_sends_json_payload_and_handles_errors(monkeypatch
 
     silent_backend = WebhookEmailBackend(webhook_url="", fail_silently=True)
     assert silent_backend.send_messages([msg]) == 0
+
+
+def test_email_notifications_include_direct_site_links_and_contact_signature(
+    settings,
+):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from catalog.models import Attachment, Comment
+    from catalog.tasks import (
+        notify_account_created,
+        notify_assignment_changed,
+        notify_attachment_added,
+        notify_comment_added,
+        notify_password_reset,
+        notify_status_changed,
+        notify_ticket_created,
+        remind_overdue_tickets,
+    )
+
+    settings.SITE_URL = "https://ticketdesk.example.com"
+
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin_link@ticketdesk.local")
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="emp_link@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="sup_link@ticketdesk.local")
+    ticket = TicketFactory(
+        created_by=creator,
+        assignee=support,
+        status=Ticket.STATUS_IN_PROGRESS,
+        sla_hours=1,
+    )
+    Ticket.objects.filter(pk=ticket.pk).update(created_at=timezone.now() - timedelta(hours=3))
+
+    notify_ticket_created(str(ticket.pk), actor_id=str(creator.pk))
+    notify_status_changed(str(ticket.pk), actor_id=str(admin_user.pk))
+    notify_assignment_changed(
+        str(ticket.pk), previous_assignee_id=None, actor_id=str(admin_user.pk)
+    )
+    cmt = Comment.objects.create(ticket=ticket, author=support, content="Đã kiểm tra xong")
+    notify_comment_added(str(ticket.pk), str(cmt.pk))
+    att = Attachment.objects.create(
+        ticket=ticket,
+        file=SimpleUploadedFile("log.txt", b"ok", content_type="text/plain"),
+        size=2,
+        uploaded_by=support,
+    )
+    notify_attachment_added(str(ticket.pk), str(att.pk))
+    remind_overdue_tickets()
+    notify_account_created("new_u", "new_u@ticketdesk.local", "Trần A", "Temp#1234", "Nhân viên")
+    notify_password_reset("new_u", "new_u@ticketdesk.local", "Trần A", "Reset#5678")
+
+    bodies = [m.body for m in mail.outbox]
+    assert len(bodies) >= 8
+    ticket_base = f"https://ticketdesk.example.com/tickets/{ticket.pk}/"
+    assert any(ticket_base in b for b in bodies)
+    assert any(f"{ticket_base}#comments-section" in b for b in bodies)
+    assert any(f"{ticket_base}#attachments-card" in b for b in bodies)
+    assert any("https://ticketdesk.example.com/login/" in b for b in bodies)
+    assert any("https://ticketdesk.example.com/profile/" in b for b in bodies)
+    assert all("0917 923 197" in b and "54 Ông Ích Khiêm, Hải Châu, Đà Nẵng" in b for b in bodies)

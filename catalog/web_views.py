@@ -15,6 +15,7 @@ from django.db.models import CharField, Count, ProtectedError, Q
 from django.db.models.functions import Cast
 from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView
@@ -181,6 +182,17 @@ def _get_staff_users():
     ).order_by("username")
 
 
+def _safe_next_url(request, raw_url: str) -> str:
+    candidate = (raw_url or "").strip()
+    if candidate and url_has_allowed_host_and_scheme(
+        url=candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return ""
+
+
 def login_view(request):
     if request.user.is_authenticated:
         return redirect("tickets:list")
@@ -192,14 +204,17 @@ def login_view(request):
         if user is not None and user.is_active:
             login(request, user)
             messages.success(request, f"Xin chào {user.username}, đăng nhập thành công!")
-            next_url = request.POST.get("next") or request.GET.get("next") or "tickets:list"
-            return redirect(next_url)
+            next_url = _safe_next_url(
+                request,
+                request.POST.get("next") or request.GET.get("next") or "",
+            )
+            return redirect(next_url or "tickets:list")
         messages.error(request, "Tài khoản hoặc mật khẩu không chính xác.")
 
     return render(
         request,
         "auth/login.html",
-        {"next": request.GET.get("next", "")},
+        {"next": _safe_next_url(request, request.GET.get("next", ""))},
     )
 
 

@@ -2,12 +2,30 @@ from datetime import timedelta
 from io import BytesIO
 
 from celery import shared_task
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.mail import send_mail
+from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
 
 from .models import Attachment, Comment, ExportJob, Ticket, User
+
+EMAIL_SIGNATURE = (
+    "Trân trọng,\n"
+    "Hệ thống hỗ trợ nội bộ TicketDesk\n"
+    "Hotline IT: 0917 923 197 | 54 Ông Ích Khiêm, Hải Châu, Đà Nẵng"
+)
+
+
+def _build_site_url(path: str, anchor: str = "") -> str:
+    base = getattr(settings, "SITE_URL", "http://localhost:8001").rstrip("/")
+    suffix = f"#{anchor}" if anchor else ""
+    return f"{base}{path}{suffix}"
+
+
+def _ticket_url(ticket_id, anchor: str = "") -> str:
+    return _build_site_url(reverse("tickets:detail", kwargs={"pk": ticket_id}), anchor=anchor)
 
 
 def _format_user_name(user) -> str:
@@ -41,6 +59,7 @@ def notify_ticket_created(ticket_id: str, actor_id: str | None = None) -> int:
     creator_name = _format_user_name(ticket.created_by)
     category_name = ticket.category.name if ticket.category else "Chưa phân loại"
     sla_text = f"{ticket.sla_hours} giờ" if ticket.sla_hours else "Chưa thiết lập"
+    ticket_link = _ticket_url(ticket.pk)
 
     send_mail(
         subject=f"[TicketDesk] Phiếu yêu cầu mới #{ticket.short_code} ({ticket.get_priority_display()})",
@@ -53,8 +72,8 @@ def notify_ticket_created(ticket_id: str, actor_id: str | None = None) -> int:
             f"- Danh mục: {category_name}\n"
             f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n"
             f"- Thời hạn SLA: {sla_text}\n\n"
-            "Vui lòng đăng nhập hệ thống TicketDesk để xem chi tiết và phân công nhân viên hỗ trợ.\n\n"
-            "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+            f"Xem và phân công phiếu tại: {ticket_link}\n\n"
+            f"{EMAIL_SIGNATURE}"
         ),
         from_email=None,
         recipient_list=recipients,
@@ -71,6 +90,7 @@ def notify_status_changed(
     """Gửi email thông báo khi Ticket đổi trạng thái (và báo NV hỗ trợ nếu phiếu được mở lại)."""
     ticket = Ticket.objects.select_related("created_by", "assignee").get(pk=ticket_id)
     assignee_name = _format_user_name(ticket.assignee) if ticket.assignee else "Chưa phân công"
+    ticket_link = _ticket_url(ticket.pk)
     sent_any = False
 
     if (
@@ -88,7 +108,8 @@ def notify_status_changed(
                 f"- Trạng thái mới: {ticket.get_status_display()}\n"
                 f"- Người phụ trách: {assignee_name}\n"
                 f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n\n"
-                "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+                f"Xem chi tiết phiếu tại: {ticket_link}\n\n"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=[ticket.created_by.email],
@@ -111,7 +132,8 @@ def notify_status_changed(
                 f"- Trạng thái hiện tại: {ticket.get_status_display()}\n"
                 f"- Người gửi: {_format_user_name(ticket.created_by)}\n"
                 f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n\n"
-                "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+                f"Xem và tiếp tục xử lý phiếu tại: {ticket_link}\n\n"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=[ticket.assignee.email],
@@ -132,8 +154,9 @@ def notify_status_changed(
                 f"- Mã phiếu đầy đủ (UUID): {ticket.pk}\n"
                 f"- Người gửi: {_format_user_name(ticket.created_by)}\n"
                 f"- Trạng thái hiện tại: {ticket.get_status_display()}\n\n"
+                f"Xem lại phiếu tại: {ticket_link}\n\n"
                 "Cảm ơn bạn đã hỗ trợ xử lý phiếu!\n\n"
-                "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=[ticket.assignee.email],
@@ -169,6 +192,7 @@ def notify_assignment_changed(
     )
     creator_name = _format_user_name(ticket.created_by)
     sla_text = f"{ticket.sla_hours} giờ" if ticket.sla_hours else "Chưa thiết lập"
+    ticket_link = _ticket_url(ticket.pk)
 
     emailed_ids: set[str] = set()
     sent_count = 0
@@ -200,7 +224,8 @@ def notify_assignment_changed(
                 f"- Trạng thái hiện tại: {ticket.get_status_display()}\n"
                 f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n"
                 f"- Thời hạn SLA: {sla_text}\n\n"
-                "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+                f"Xem và xử lý phiếu tại: {ticket_link}\n\n"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=[ticket.assignee.email],
@@ -253,7 +278,8 @@ def notify_assignment_changed(
                 f"- Trạng thái hiện tại: {ticket.get_status_display()}\n"
                 f"- Người phụ trách: {new_assignee_name}\n"
                 f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n\n"
-                "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+                f"Theo dõi tiến độ phiếu tại: {ticket_link}\n\n"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=[ticket.created_by.email],
@@ -288,7 +314,8 @@ def notify_assignment_changed(
                 f"{detail_line}\n"
                 f"- Mã phiếu đầy đủ (UUID): {ticket.pk}\n"
                 f"- Trạng thái hiện tại: {ticket.get_status_display()}\n\n"
-                "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+                f"Xem chi tiết phiếu tại: {ticket_link}\n\n"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=[previous_assignee.email],
@@ -329,6 +356,7 @@ def notify_comment_added(ticket_id: str, comment_id: str, attachment_id: str | N
             attachment_line = f"- Tệp đính kèm: {attachment.file.name}\n"
 
     actor_name = _format_user_name(comment.author)
+    comment_link = _ticket_url(ticket.pk, anchor="comments-section")
     send_mail(
         subject=f"[TicketDesk] Bình luận mới trên phiếu #{ticket.short_code}",
         message=(
@@ -337,7 +365,8 @@ def notify_comment_added(ticket_id: str, comment_id: str, attachment_id: str | N
             f"- Người gửi: {actor_name}\n"
             f"- Nội dung: {comment.content}\n"
             f"{attachment_line}\n"
-            "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+            f"Xem và phản hồi bình luận tại: {comment_link}\n\n"
+            f"{EMAIL_SIGNATURE}"
         ),
         from_email=None,
         recipient_list=[recipient],
@@ -355,6 +384,7 @@ def notify_attachment_added(ticket_id: str, attachment_id: str) -> bool:
         return False
 
     actor_name = _format_user_name(attachment.uploaded_by)
+    attachment_link = _ticket_url(ticket.pk, anchor="attachments-card")
     send_mail(
         subject=f"[TicketDesk] Tệp đính kèm mới trên phiếu #{ticket.short_code}",
         message=(
@@ -362,7 +392,8 @@ def notify_attachment_added(ticket_id: str, attachment_id: str) -> bool:
             f"- Mã phiếu đầy đủ (UUID): {ticket.pk}\n"
             f"- Người tải lên: {actor_name}\n"
             f"- Tệp đính kèm: {attachment.file.name}\n\n"
-            "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+            f"Xem tệp đính kèm tại: {attachment_link}\n\n"
+            f"{EMAIL_SIGNATURE}"
         ),
         from_email=None,
         recipient_list=[recipient],
@@ -383,6 +414,8 @@ def notify_account_created(
         return False
 
     display_name = full_name or username
+    login_link = _build_site_url(reverse("web-login"))
+    profile_link = _build_site_url(reverse("web-profile"))
     send_mail(
         subject="[TicketDesk] Thông tin tài khoản hỗ trợ nội bộ của bạn",
         message=(
@@ -390,9 +423,11 @@ def notify_account_created(
             "Quản lý vừa cấp cho bạn một tài khoản trên hệ thống hỗ trợ kỹ thuật nội bộ TicketDesk.\n"
             f"- Tên đăng nhập: {username}\n"
             f"- Mật khẩu tạm thời: {raw_password}\n"
-            f"- Vai trò: {role_display}\n\n"
-            "Vui lòng đăng nhập và truy cập mục Hồ sơ cá nhân (/profile/) để đổi sang mật khẩu riêng của bạn ngay sau lần đăng nhập đầu tiên.\n\n"
-            "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+            f"- Vai trò: {role_display}\n"
+            f"- Đăng nhập hệ thống tại: {login_link}\n"
+            f"- Đổi mật khẩu tại Hồ sơ cá nhân: {profile_link}\n\n"
+            "Vui lòng đăng nhập và đổi sang mật khẩu riêng của bạn ngay sau lần đăng nhập đầu tiên.\n\n"
+            f"{EMAIL_SIGNATURE}"
         ),
         from_email=None,
         recipient_list=[email],
@@ -412,15 +447,19 @@ def notify_password_reset(
         return False
 
     display_name = full_name or username
+    login_link = _build_site_url(reverse("web-login"))
+    profile_link = _build_site_url(reverse("web-profile"))
     send_mail(
         subject="[TicketDesk] Mật khẩu đăng nhập của bạn đã được cấp lại",
         message=(
             f"Xin chào {display_name},\n\n"
             "Quản lý hệ thống vừa đặt lại mật khẩu đăng nhập cho tài khoản TicketDesk của bạn.\n"
             f"- Tên đăng nhập: {username}\n"
-            f"- Mật khẩu tạm thời mới: {raw_password}\n\n"
-            "Vui lòng đăng nhập và truy cập mục Hồ sơ cá nhân (/profile/) để đổi sang mật khẩu riêng ngay sau khi nhận được email này.\n\n"
-            "Trân trọng,\nHệ thống hỗ trợ nội bộ TicketDesk"
+            f"- Mật khẩu tạm thời mới: {raw_password}\n"
+            f"- Đăng nhập hệ thống tại: {login_link}\n"
+            f"- Đổi mật khẩu tại Hồ sơ cá nhân: {profile_link}\n\n"
+            "Vui lòng đăng nhập và đổi sang mật khẩu riêng ngay sau khi nhận được email này.\n\n"
+            f"{EMAIL_SIGNATURE}"
         ),
         from_email=None,
         recipient_list=[email],
@@ -456,12 +495,15 @@ def remind_overdue_tickets() -> int:
         if not recipients:
             continue
 
+        ticket_link = _ticket_url(ticket.pk)
         send_mail(
             subject=f"[TicketDesk] Nhắc nhở Ticket #{ticket.short_code} quá hạn SLA",
             message=(
                 f'Ticket #{ticket.short_code} - "{ticket.title}" (UUID: {ticket.pk}) '
                 f"đã vượt quá thời hạn SLA ({ticket.sla_hours} giờ) và hiện vẫn ở trạng thái "
-                f"{ticket.get_status_display()}."
+                f"{ticket.get_status_display()}.\n\n"
+                f"Xem và xử lý phiếu tại: {ticket_link}\n\n"
+                f"{EMAIL_SIGNATURE}"
             ),
             from_email=None,
             recipient_list=recipients,
