@@ -201,33 +201,43 @@ CELERY_BEAT_SCHEDULE = {
 
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@ticketdesk.local")
 
+_webhook_url = os.environ.get("EMAIL_WEBHOOK_URL", "").strip()
 _email_backend = os.environ.get("DJANGO_EMAIL_BACKEND", "").strip()
 if not _email_backend:
-    _email_backend = (
-        "django.core.mail.backends.smtp.EmailBackend"
-        if os.environ.get("EMAIL_HOST_USER") and os.environ.get("EMAIL_HOST_PASSWORD")
-        else "django.core.mail.backends.console.EmailBackend"
-    )
+    if _webhook_url:
+        _email_backend = "catalog.mail_backends.WebhookEmailBackend"
+    elif os.environ.get("EMAIL_HOST_USER") and os.environ.get("EMAIL_HOST_PASSWORD"):
+        _email_backend = "django.core.mail.backends.smtp.EmailBackend"
+    else:
+        _email_backend = "django.core.mail.backends.console.EmailBackend"
+
+if _email_backend.endswith("WebhookEmailBackend"):
+    _email_options = {
+        "OPTIONS": {
+            "webhook_url": _webhook_url,
+            "token": os.environ.get("EMAIL_WEBHOOK_TOKEN", ""),
+            "timeout": int(os.environ.get("EMAIL_TIMEOUT", "15")),
+        }
+    }
+elif _email_backend.endswith("smtp.EmailBackend"):
+    _email_options = {
+        "OPTIONS": {
+            "host": os.environ.get("EMAIL_HOST", "smtp.gmail.com"),
+            "port": int(os.environ.get("EMAIL_PORT", "587")),
+            "username": os.environ.get("EMAIL_HOST_USER", ""),
+            "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+            "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes"),
+            "timeout": int(os.environ.get("EMAIL_TIMEOUT", "10")),
+        }
+    }
+else:
+    _email_options = {}
 
 MAILERS = {
     "default": {
         "BACKEND": _email_backend,
-        **(
-            {
-                "OPTIONS": {
-                    "host": os.environ.get("EMAIL_HOST", "smtp.gmail.com"),
-                    "port": int(os.environ.get("EMAIL_PORT", "587")),
-                    "username": os.environ.get("EMAIL_HOST_USER", ""),
-                    "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
-                    "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower()
-                    in ("true", "1", "yes"),
-                    "timeout": int(os.environ.get("EMAIL_TIMEOUT", "10")),
-                }
-            }
-            if _email_backend.endswith("smtp.EmailBackend")
-            else {}
-        ),
-    },
+        **_email_options,
+    }
 }
 
 INTERNAL_IPS = [

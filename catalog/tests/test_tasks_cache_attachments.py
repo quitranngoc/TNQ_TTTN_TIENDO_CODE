@@ -538,3 +538,66 @@ def test_admin_closing_ticket_notifies_both_creator_and_assigned_support(
     assert set(recipients.keys()) == {"creator@ticketdesk.local", "support@ticketdesk.local"}
     assert "đã được Quản lý đóng" in recipients["support@ticketdesk.local"].subject
     assert str(ticket.pk) in recipients["support@ticketdesk.local"].body
+
+
+def test_webhook_email_backend_sends_json_payload_and_handles_errors(monkeypatch):
+    import json
+
+    from django.core.mail import EmailMessage
+
+    from catalog.mail_backends import WebhookEmailBackend
+
+    captured = {}
+
+    class FakeResponse:
+        def __init__(self, body: bytes):
+            self._body = body
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=15):
+        captured["url"] = req.full_url
+        captured["timeout"] = timeout
+        captured["payload"] = json.loads(req.data.decode("utf-8"))
+        return FakeResponse(b'{"ok": true}')
+
+    monkeypatch.setattr("catalog.mail_backends.urlopen", fake_urlopen)
+
+    backend = WebhookEmailBackend(
+        webhook_url="https://script.google.com/macros/s/demo/exec",
+        token="secret-123",
+        timeout=12,
+    )
+    msg = EmailMessage(
+        subject="[TicketDesk] Test",
+        body="Xin chào",
+        from_email="TicketDesk <demo@ticketdesk.local>",
+        to=["user@ticketdesk.local"],
+    )
+    assert backend.send_messages([msg]) == 1
+    assert captured["url"] == "https://script.google.com/macros/s/demo/exec"
+    assert captured["timeout"] == 12
+    assert captured["payload"] == {
+        "token": "secret-123",
+        "to": ["user@ticketdesk.local"],
+        "subject": "[TicketDesk] Test",
+        "body": "Xin chào",
+        "sender_name": "TicketDesk",
+    }
+
+    monkeypatch.setattr(
+        "catalog.mail_backends.urlopen",
+        lambda req, timeout=15: FakeResponse(b'{"ok": false, "error": "unauthorized"}'),
+    )
+    with pytest.raises(OSError, match="unauthorized"):
+        backend.send_messages([msg])
+
+    silent_backend = WebhookEmailBackend(webhook_url="", fail_silently=True)
+    assert silent_backend.send_messages([msg]) == 0

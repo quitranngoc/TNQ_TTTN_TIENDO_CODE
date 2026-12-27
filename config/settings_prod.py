@@ -8,27 +8,41 @@ from .settings import *  # noqa: F401, F403
 DEBUG = False
 CELERY_TASK_EAGER_PROPAGATES = False
 
-_prod_email_backend = os.environ.get(
-    "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
-)
+_prod_webhook_url = os.environ.get("EMAIL_WEBHOOK_URL", "").strip()
+_prod_email_backend = os.environ.get("DJANGO_EMAIL_BACKEND", "").strip()
+if not _prod_email_backend:
+    _prod_email_backend = (
+        "catalog.mail_backends.WebhookEmailBackend"
+        if _prod_webhook_url
+        else "django.core.mail.backends.smtp.EmailBackend"
+    )
+
+if _prod_email_backend.endswith("WebhookEmailBackend"):
+    _prod_email_options = {
+        "OPTIONS": {
+            "webhook_url": _prod_webhook_url,
+            "token": os.environ.get("EMAIL_WEBHOOK_TOKEN", ""),
+            "timeout": int(os.environ.get("EMAIL_TIMEOUT", "15")),
+        }
+    }
+elif _prod_email_backend.endswith("smtp.EmailBackend"):
+    _prod_email_options = {
+        "OPTIONS": {
+            "host": os.environ.get("EMAIL_HOST", "smtp.gmail.com"),
+            "port": int(os.environ.get("EMAIL_PORT", "587")),
+            "username": os.environ.get("EMAIL_HOST_USER", ""),
+            "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+            "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes"),
+            "timeout": int(os.environ.get("EMAIL_TIMEOUT", "10")),
+        }
+    }
+else:
+    _prod_email_options = {}
+
 MAILERS = {
     "default": {
         "BACKEND": _prod_email_backend,
-        **(
-            {
-                "OPTIONS": {
-                    "host": os.environ.get("EMAIL_HOST", "smtp.gmail.com"),
-                    "port": int(os.environ.get("EMAIL_PORT", "587")),
-                    "username": os.environ.get("EMAIL_HOST_USER", ""),
-                    "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
-                    "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower()
-                    in ("true", "1", "yes"),
-                    "timeout": int(os.environ.get("EMAIL_TIMEOUT", "10")),
-                }
-            }
-            if _prod_email_backend.endswith("smtp.EmailBackend")
-            else {}
-        ),
+        **_prod_email_options,
     }
 }
 
