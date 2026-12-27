@@ -41,13 +41,13 @@
       <input type="hidden" name="scope" value="{{ filters.scope }}">
     {% endif %}
 
-    <div class="col-md-4">
+    <div class="{% if is_staff_or_manager %}col-lg-6 col-md-12{% else %}col-md-4 col-sm-6{% endif %}">
       <label class="form-label">Tìm kiếm</label>
       <input type="search"
              name="q"
              value="{{ filters.q }}"
              class="form-control form-control-sm"
-             placeholder="Nhập tiêu đề, mô tả hoặc phòng ban..."
+             placeholder="Nhập mã phiếu, tiêu đề, mô tả hoặc phòng ban..."
              hx-get="{% url 'tickets:list' %}"
              hx-trigger="input changed delay:300ms, search"
              hx-target="#ticket-table"
@@ -56,7 +56,7 @@
              hx-indicator="#search-spinner">
     </div>
 
-    <div class="col-md-2 col-sm-6">
+    <div class="{% if is_staff_or_manager %}col-lg-3 col-md-4 col-sm-6{% else %}col-md-4 col-sm-6{% endif %}">
       <label class="form-label">Trạng thái</label>
       <select name="status"
               class="form-select form-select-sm"
@@ -72,23 +72,7 @@
       </select>
     </div>
 
-    <div class="col-md-2 col-sm-6">
-      <label class="form-label">Danh mục</label>
-      <select name="category"
-              class="form-select form-select-sm"
-              hx-get="{% url 'tickets:list' %}"
-              hx-trigger="change"
-              hx-target="#ticket-table"
-              hx-include="#ticket-filter-form"
-              hx-push-url="true">
-        <option value="">Tất cả</option>
-        {% for cat in categories %}
-          <option value="{{ cat.id }}" {% if filters.category == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="col-md-2 col-sm-6">
+    <div class="{% if is_staff_or_manager %}col-lg-3 col-md-4 col-sm-6{% else %}col-md-4 col-sm-6{% endif %}">
       <label class="form-label">Độ ưu tiên</label>
       <select name="priority"
               class="form-select form-select-sm"
@@ -104,7 +88,58 @@
       </select>
     </div>
 
-    <div class="col-md-2 col-sm-6">
+    <div class="{% if is_staff_or_manager %}col-lg-3 col-md-4 col-sm-6{% else %}col-md-4 col-sm-6{% endif %}">
+      <label class="form-label">Danh mục</label>
+      <select name="category"
+              class="form-select form-select-sm"
+              hx-get="{% url 'tickets:list' %}"
+              hx-trigger="change"
+              hx-target="#ticket-table"
+              hx-include="#ticket-filter-form"
+              hx-push-url="true">
+        <option value="">Tất cả</option>
+        {% for cat in categories %}
+          <option value="{{ cat.id }}" {% if filters.category == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="{% if is_staff_or_manager %}col-lg-3 col-md-4 col-sm-6{% else %}col-md-4 col-sm-6{% endif %}">
+      <label class="form-label">Phòng ban</label>
+      <select name="department"
+              class="form-select form-select-sm"
+              hx-get="{% url 'tickets:list' %}"
+              hx-trigger="change"
+              hx-target="#ticket-table"
+              hx-include="#ticket-filter-form"
+              hx-push-url="true">
+        <option value="">Tất cả</option>
+        {% for dept in departments %}
+          <option value="{{ dept }}" {% if filters.department == dept %}selected{% endif %}>{{ dept }}</option>
+        {% endfor %}
+        <option value="__empty__" {% if filters.department == "__empty__" %}selected{% endif %}>Chưa cập nhật</option>
+      </select>
+    </div>
+
+    {% if is_staff_or_manager %}
+      <div class="col-lg-3 col-md-4 col-sm-6">
+        <label class="form-label">Người tạo</label>
+        <select name="creator"
+                class="form-select form-select-sm"
+                hx-get="{% url 'tickets:list' %}"
+                hx-trigger="change"
+                hx-target="#ticket-table"
+                hx-include="#ticket-filter-form"
+                hx-push-url="true">
+          <option value="">Tất cả</option>
+          {% for u in creators %}
+            <option value="{{ u.id }}" {% if filters.creator == u.id|stringformat:"s" %}selected{% endif %}>{{ u.get_full_name|default:u.username }} (@{{ u.username }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    {% endif %}
+
+    <div class="{% if is_staff_or_manager %}col-lg-3 col-md-4 col-sm-6{% else %}col-md-4 col-sm-6{% endif %}">
       <label class="form-label">Người phụ trách</label>
       <select name="assignee"
               class="form-select form-select-sm"

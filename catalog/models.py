@@ -1,3 +1,4 @@
+import contextlib
 import uuid
 from datetime import timedelta
 
@@ -199,6 +200,17 @@ class Ticket(models.Model):
         ("URGENT", "Khẩn cấp"),
     ]
 
+    DEFAULT_SLA_BY_PRIORITY = {
+        "URGENT": 4,
+        "HIGH": 8,
+        "MEDIUM": 24,
+        "LOW": 48,
+    }
+
+    @classmethod
+    def get_default_sla_hours(cls, priority: str | None) -> int:
+        return cls.DEFAULT_SLA_BY_PRIORITY.get(priority or "MEDIUM", 24)
+
     ticket_id = models.UUIDField(
         primary_key=True,
         default=uuid.uuid4,
@@ -368,10 +380,8 @@ class Attachment(models.Model):
 
     def save(self, *args, **kwargs):
         if self.file and not self.size:
-            try:
+            with contextlib.suppress(OSError, ValueError):
                 self.size = self.file.size
-            except (OSError, ValueError):
-                pass
         super().save(*args, **kwargs)
 
     def __str__(self):

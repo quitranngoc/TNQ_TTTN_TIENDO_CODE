@@ -146,7 +146,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "en-us"
 
-TIME_ZONE = "UTC"
+TIME_ZONE = "Asia/Ho_Chi_Minh"
 
 USE_I18N = True
 
@@ -187,6 +187,9 @@ CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_TASK_ALWAYS_EAGER", "False").l
     "yes",
 )
 CELERY_TASK_EAGER_PROPAGATES = True
+EMAIL_ASYNC_THREAD = os.environ.get(
+    "EMAIL_ASYNC_THREAD", str(CELERY_TASK_ALWAYS_EAGER)
+).lower() in ("true", "1", "yes")
 
 CELERY_BEAT_SCHEDULE = {
     "nhac-ticket-qua-han": {
@@ -218,6 +221,7 @@ MAILERS = {
                     "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
                     "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower()
                     in ("true", "1", "yes"),
+                    "timeout": int(os.environ.get("EMAIL_TIMEOUT", "10")),
                 }
             }
             if _email_backend.endswith("smtp.EmailBackend")

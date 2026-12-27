@@ -1,3 +1,4 @@
+import os
 import uuid
 
 from django.contrib import messages
@@ -10,15 +11,18 @@ from django.contrib.auth import (
 )
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, ProtectedError, Q
-from django.http import HttpResponseForbidden
+from django.db.models import CharField, Count, ProtectedError, Q
+from django.db.models.functions import Cast
+from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView
 
 from .forms import (
+    AdminResetPasswordForm,
     AdminUserCreateForm,
+    AdminUserEditForm,
     AttachmentUploadForm,
     CategoryForm,
     CommentForm,
@@ -46,8 +50,10 @@ from .services import (
     invalidate_ticket_statistics,
     record_ticket_history,
     schedule_account_created_notification,
+    schedule_assignment_notification,
     schedule_attachment_notification,
     schedule_comment_notification,
+    schedule_password_reset_notification,
     schedule_status_notification,
 )
 
@@ -81,6 +87,15 @@ def _can_view_ticket(user, ticket) -> bool:
     return _is_staff_or_manager(user) or ticket.created_by_id == user.pk
 
 
+def _can_access_ticket_details(user, ticket) -> bool:
+    """Quyền xem/tải bình luận và tệp đính kèm: chỉ Người gửi, NV hỗ trợ phụ trách và Quản lý."""
+    if not user or not user.is_authenticated:
+        return False
+    if _is_manager(user):
+        return True
+    return ticket.created_by_id == user.pk or ticket.assignee_id == user.pk
+
+
 def _can_edit_ticket(user, ticket) -> bool:
     if not user or not user.is_authenticated:
         return False
@@ -90,9 +105,15 @@ def _can_edit_ticket(user, ticket) -> bool:
         return False
     if _is_staff_or_manager(user):
         return ticket.assignee_id == user.pk or (
-            ticket.created_by_id == user.pk and ticket.status == Ticket.STATUS_OPEN
+            ticket.created_by_id == user.pk
+            and ticket.status == Ticket.STATUS_OPEN
+            and ticket.assignee_id is None
         )
-    return ticket.created_by_id == user.pk and ticket.status == Ticket.STATUS_OPEN
+    return (
+        ticket.created_by_id == user.pk
+        and ticket.status == Ticket.STATUS_OPEN
+        and ticket.assignee_id is None
+    )
 
 
 def _can_delete_ticket(user, ticket) -> bool:
@@ -117,6 +138,12 @@ def _can_update_workflow(user, ticket) -> bool:
     return False
 
 
+def _allowed_status_choices(user):
+    if _is_manager(user):
+        return Ticket.STATUS_CHOICES
+    return [choice for choice in Ticket.STATUS_CHOICES if choice[0] != Ticket.STATUS_CLOSED]
+
+
 def _can_comment_or_attach(user, ticket) -> bool:
     if not user or not user.is_authenticated:
         return False
@@ -124,21 +151,27 @@ def _can_comment_or_attach(user, ticket) -> bool:
         return True
     if ticket.status == Ticket.STATUS_CLOSED:
         return False
-    if _is_staff_or_manager(user):
-        return True
-    return ticket.created_by_id == user.pk
+    return ticket.created_by_id == user.pk or ticket.assignee_id == user.pk
 
 
 def _can_delete_comment(user, comment) -> bool:
     if not user or not user.is_authenticated:
         return False
-    return _is_manager(user) or comment.author_id == user.pk
+    if _is_manager(user):
+        return True
+    if comment.ticket.status == Ticket.STATUS_CLOSED:
+        return False
+    return comment.author_id == user.pk
 
 
 def _can_delete_attachment(user, attachment) -> bool:
     if not user or not user.is_authenticated:
         return False
-    return _is_manager(user) or attachment.uploaded_by_id == user.pk
+    if _is_manager(user):
+        return True
+    if attachment.ticket.status == Ticket.STATUS_CLOSED:
+        return False
+    return attachment.uploaded_by_id == user.pk
 
 
 def _get_staff_users():
@@ -189,13 +222,15 @@ def web_dashboard_view(request):
     if not _is_staff_or_manager(request.user):
         return redirect("tickets:list")
 
+    is_mgr = _is_manager(request.user)
     recent_tickets = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
         "-created_at"
     )[:6]
-    export_qs = ExportJob.objects.select_related("created_by").order_by("-created_at")
-    if not _is_manager(request.user):
-        export_qs = export_qs.filter(created_by=request.user)
-    recent_exports = list(export_qs[:5])
+    recent_exports = (
+        list(ExportJob.objects.select_related("created_by").order_by("-created_at")[:5])
+        if is_mgr
+        else []
+    )
 
     return render(
         request,
@@ -203,6 +238,7 @@ def web_dashboard_view(request):
         {
             "recent_tickets": recent_tickets,
             "recent_exports": recent_exports,
+            "is_manager": is_mgr,
         },
     )
 
@@ -214,17 +250,26 @@ class TicketListView(LoginRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
+        is_staff_or_mgr = _is_staff_or_manager(self.request.user)
         qs = Ticket.objects.select_related("category", "assignee", "created_by").order_by(
             "-created_at"
         )
-        if not _is_staff_or_manager(self.request.user):
+        if not is_staff_or_mgr:
             qs = qs.filter(created_by=self.request.user)
 
         q = self.request.GET.get("q", "").strip()
         if q:
-            qs = qs.filter(
+            q_id = q.lstrip("#").strip()
+            q_id_compact = q_id.replace("-", "")
+            qs = qs.annotate(ticket_id_text=Cast("ticket_id", output_field=CharField()))
+            q_filter = (
                 Q(title__icontains=q) | Q(description__icontains=q) | Q(department__icontains=q)
             )
+            if q_id:
+                q_filter |= Q(ticket_id_text__icontains=q_id) | Q(
+                    ticket_id_text__icontains=q_id_compact
+                )
+            qs = qs.filter(q_filter)
 
         ticket_status = self.request.GET.get("status", "").strip()
         if ticket_status:
@@ -237,6 +282,16 @@ class TicketListView(LoginRequiredMixin, ListView):
         priority = self.request.GET.get("priority", "").strip()
         if priority:
             qs = qs.filter(priority=priority)
+
+        department = self.request.GET.get("department", "").strip()
+        if department == "__empty__":
+            qs = qs.filter(Q(department__isnull=True) | Q(department__exact=""))
+        elif department:
+            qs = qs.filter(department__iexact=department)
+
+        creator_uuid = _parse_uuid(self.request.GET.get("creator", "").strip())
+        if is_staff_or_mgr and creator_uuid:
+            qs = qs.filter(created_by_id=creator_uuid)
 
         assignee = self.request.GET.get("assignee", "").strip()
         if assignee == "unassigned":
@@ -257,16 +312,35 @@ class TicketListView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        is_staff_or_mgr = _is_staff_or_manager(self.request.user)
+        dept_qs = (
+            Ticket.objects.all()
+            if is_staff_or_mgr
+            else Ticket.objects.filter(created_by=self.request.user)
+        )
+        departments = sorted(
+            {
+                dept.strip()
+                for dept in dept_qs.values_list("department", flat=True)
+                if dept and dept.strip()
+            }
+        )
         context["categories"] = Category.objects.filter(is_active=True)
+        context["departments"] = departments
         context["employees"] = _get_staff_users()
+        context["creators"] = (
+            User.objects.order_by("username") if is_staff_or_mgr else User.objects.none()
+        )
         context["status_choices"] = Ticket.STATUS_CHOICES
         context["priority_choices"] = Ticket.PRIORITY_CHOICES
-        context["is_staff_or_manager"] = _is_staff_or_manager(self.request.user)
+        context["is_staff_or_manager"] = is_staff_or_mgr
         context["filters"] = {
             "q": self.request.GET.get("q", "").strip(),
             "status": self.request.GET.get("status", "").strip(),
             "category": self.request.GET.get("category", "").strip(),
+            "department": self.request.GET.get("department", "").strip(),
             "priority": self.request.GET.get("priority", "").strip(),
+            "creator": self.request.GET.get("creator", "").strip(),
             "assignee": self.request.GET.get("assignee", "").strip(),
             "scope": self.request.GET.get("scope", "").strip(),
         }
@@ -280,11 +354,11 @@ class TicketListView(LoginRequiredMixin, ListView):
 
 @login_required(login_url="/login/")
 def ticket_create_view(request):
-    is_staff_or_mgr = _is_staff_or_manager(request.user)
+    is_mgr = _is_manager(request.user)
     form = TicketCreateForm(
         request.POST or None,
         request.FILES or None,
-        is_staff_or_manager=is_staff_or_mgr,
+        can_edit_sla=is_mgr,
     )
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
@@ -293,7 +367,7 @@ def ticket_create_view(request):
             category=data.get("category"),
             department=data.get("department", ""),
             priority=data.get("priority", "MEDIUM"),
-            sla_hours=data.get("sla_hours") if is_staff_or_mgr else None,
+            sla_hours=data.get("sla_hours") if is_mgr else None,
             description=data.get("description", ""),
             created_by=request.user,
         )
@@ -317,11 +391,11 @@ def ticket_edit_view(request, pk):
     if not _can_edit_ticket(request.user, ticket):
         return HttpResponseForbidden("Bạn không có quyền chỉnh sửa Ticket này.")
 
-    is_staff_or_mgr = _is_staff_or_manager(request.user)
+    is_mgr = _is_manager(request.user)
     form = TicketEditForm(
         request.POST or None,
         instance=ticket,
-        is_staff_or_manager=is_staff_or_mgr,
+        can_edit_sla=is_mgr,
     )
     if request.method == "POST" and form.is_valid():
         form.save()
@@ -377,17 +451,31 @@ class TicketDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         ticket = self.object
-        context["comments"] = ticket.comments.select_related("author").all()
-        context["attachments"] = ticket.attachments.select_related("uploaded_by").all()
-        context["histories"] = ticket.histories.select_related("actor").all()[:30]
+        can_access_sensitive = _can_access_ticket_details(self.request.user, ticket)
+        histories_qs = ticket.histories.select_related("actor").all()
+        if not can_access_sensitive:
+            histories_qs = histories_qs.exclude(
+                action__in=[
+                    TicketHistory.ACTION_COMMENTED,
+                    TicketHistory.ACTION_ATTACHMENT_ADDED,
+                ]
+            )
+        context["comments"] = (
+            ticket.comments.select_related("author").all() if can_access_sensitive else []
+        )
+        context["attachments"] = (
+            ticket.attachments.select_related("uploaded_by").all() if can_access_sensitive else []
+        )
+        context["histories"] = histories_qs[:30]
         context["comment_form"] = CommentForm()
         context["attachment_form"] = AttachmentUploadForm()
         context["employees"] = _get_staff_users()
-        context["status_choices"] = Ticket.STATUS_CHOICES
+        context["status_choices"] = _allowed_status_choices(self.request.user)
         context["can_manage"] = _can_update_workflow(self.request.user, ticket)
         context["can_assign"] = _is_manager(self.request.user)
         context["can_edit"] = _can_edit_ticket(self.request.user, ticket)
         context["can_delete"] = _can_delete_ticket(self.request.user, ticket)
+        context["can_access_sensitive"] = can_access_sensitive
         context["can_comment_or_attach"] = _can_comment_or_attach(self.request.user, ticket)
         context["is_manager"] = _is_manager(self.request.user)
         context["is_staff_or_manager"] = _is_staff_or_manager(self.request.user)
@@ -461,6 +549,7 @@ def ticket_add_comment_view(request, pk):
             "comments": ticket.comments.select_related("author").all(),
             "comment_form": form,
             "is_manager": _is_manager(request.user),
+            "can_access_sensitive": True,
             "can_comment_or_attach": True,
             "refresh_attachments_oob": attachment_added,
         }
@@ -493,6 +582,7 @@ def ticket_delete_comment_view(request, pk, comment_id):
                 "comments": ticket.comments.select_related("author").all(),
                 "comment_form": CommentForm(),
                 "is_manager": _is_manager(request.user),
+                "can_access_sensitive": _can_access_ticket_details(request.user, ticket),
                 "can_comment_or_attach": _can_comment_or_attach(request.user, ticket),
             },
         )
@@ -530,6 +620,29 @@ def ticket_upload_attachment_view(request, pk):
 
 
 @login_required(login_url="/login/")
+def ticket_download_attachment_view(request, pk, attachment_id):
+    ticket = get_object_or_404(Ticket, pk=pk)
+    if not _can_access_ticket_details(request.user, ticket):
+        return HttpResponseForbidden(
+            "Chỉ Người gửi, Nhân viên hỗ trợ phụ trách hoặc Quản lý mới có quyền tải tệp đính kèm này."
+        )
+
+    attachment = get_object_or_404(Attachment, pk=attachment_id, ticket=ticket)
+    if not attachment.file:
+        raise Http404("Không tìm thấy tệp đính kèm.")
+    try:
+        file_handle = attachment.file.open("rb")
+    except OSError as exc:
+        raise Http404("Tệp đính kèm không tồn tại trên hệ thống.") from exc
+
+    return FileResponse(
+        file_handle,
+        as_attachment=True,
+        filename=os.path.basename(attachment.file.name),
+    )
+
+
+@login_required(login_url="/login/")
 @require_POST
 def ticket_delete_attachment_view(request, pk, attachment_id):
     ticket = get_object_or_404(Ticket, pk=pk)
@@ -556,10 +669,34 @@ def category_list_view(request):
         return redirect("categories-list")
 
     categories = Category.objects.annotate(ticket_count=Count("tickets")).order_by("name")
+    q = request.GET.get("q", "").strip()
+    if q:
+        q_id = q.lstrip("#").strip()
+        q_id_compact = q_id.replace("-", "")
+        categories = categories.annotate(
+            category_id_text=Cast("category_id", output_field=CharField())
+        )
+        q_filter = Q(name__icontains=q) | Q(description__icontains=q)
+        if q_id:
+            q_filter |= Q(category_id_text__icontains=q_id) | Q(
+                category_id_text__icontains=q_id_compact
+            )
+        categories = categories.filter(q_filter)
+
+    status_filter = request.GET.get("status", "").strip()
+    if status_filter == "active":
+        categories = categories.filter(is_active=True)
+    elif status_filter == "inactive":
+        categories = categories.filter(is_active=False)
+
     return render(
         request,
         "categories/category_list.html",
-        {"categories": categories, "form": form},
+        {
+            "categories": categories,
+            "form": form,
+            "filters": {"q": q, "status": status_filter},
+        },
     )
 
 
@@ -654,6 +791,14 @@ def ticket_update_workflow_view(request, pk):
     valid_statuses = {choice[0] for choice in Ticket.STATUS_CHOICES}
     old_status = ticket.status
     old_status_display = ticket.get_status_display()
+    old_assignee_id = ticket.assignee_id
+    status_changed = False
+    assignee_changed = False
+
+    if new_status == Ticket.STATUS_CLOSED and not _is_manager(request.user):
+        return HttpResponseForbidden(
+            "Chỉ Quản lý mới có quyền đóng hẳn Ticket (CLOSED). Nhân viên hỗ trợ vui lòng chuyển sang Đã giải quyết."
+        )
 
     if new_status in valid_statuses and new_status != ticket.status:
         ticket.status = new_status
@@ -666,7 +811,7 @@ def ticket_update_workflow_view(request, pk):
             new_value=ticket.get_status_display(),
         )
         invalidate_ticket_statistics()
-        schedule_status_notification(ticket.pk)
+        status_changed = True
         success_message = f"Đã cập nhật trạng thái sang {ticket.get_status_display()}."
 
     if "assignee" in request.POST:
@@ -681,12 +826,31 @@ def ticket_update_workflow_view(request, pk):
                 else None
             )
             try:
-                ticket = assign_ticket(ticket.pk, assignee, actor=request.user)
+                ticket = assign_ticket(ticket.pk, assignee, actor=request.user, notify=False)
+                assignee_changed = True
+                if ticket.status != old_status:
+                    status_changed = True
                 success_message = "Đã cập nhật phân công và trạng thái Ticket."
             except (TicketClosedError, InvalidAssigneeError) as exc:
                 error_message = str(exc)
 
-    if not success_message and not error_message and old_status == ticket.status:
+    reopened = old_status == Ticket.STATUS_CLOSED and ticket.status != Ticket.STATUS_CLOSED
+    if assignee_changed:
+        schedule_assignment_notification(
+            ticket.pk,
+            previous_assignee_id=old_assignee_id,
+            actor_id=request.user.pk,
+            status_changed=status_changed,
+            reopened=reopened,
+        )
+    elif status_changed:
+        schedule_status_notification(
+            ticket.pk,
+            actor_id=request.user.pk,
+            reopened=reopened,
+        )
+
+    if not success_message and not error_message and not status_changed and not assignee_changed:
         success_message = "Không có thay đổi mới."
 
     if request.headers.get("HX-Request"):
@@ -696,7 +860,7 @@ def ticket_update_workflow_view(request, pk):
             {
                 "ticket": ticket,
                 "employees": _get_staff_users(),
-                "status_choices": Ticket.STATUS_CHOICES,
+                "status_choices": _allowed_status_choices(request.user),
                 "can_manage": _can_update_workflow(request.user, ticket),
                 "can_assign": _is_manager(request.user),
                 "workflow_success": success_message,
@@ -723,12 +887,18 @@ def user_list_view(request):
 
     q = request.GET.get("q", "").strip()
     if q:
-        qs = qs.filter(
+        q_id = q.lstrip("#").strip()
+        q_id_compact = q_id.replace("-", "")
+        qs = qs.annotate(user_id_text=Cast("user_id", output_field=CharField()))
+        q_filter = (
             Q(username__icontains=q)
             | Q(first_name__icontains=q)
             | Q(last_name__icontains=q)
             | Q(email__icontains=q)
         )
+        if q_id:
+            q_filter |= Q(user_id_text__icontains=q_id) | Q(user_id_text__icontains=q_id_compact)
+        qs = qs.filter(q_filter)
 
     role_filter = request.GET.get("role", "").strip()
     if role_filter:
@@ -833,6 +1003,116 @@ def user_update_role_view(request, user_id):
 
 
 @login_required(login_url="/login/")
+def user_edit_view(request, user_id):
+    if not _is_manager(request.user):
+        return HttpResponseForbidden("Chỉ Quản lý mới có quyền chỉnh sửa tài khoản người dùng.")
+
+    target_user = get_object_or_404(User, pk=user_id)
+    original_role = get_user_role(target_user)
+    is_self = target_user.pk == request.user.pk
+    edit_form = AdminUserEditForm(request.POST or None, instance=target_user, is_self=is_self)
+    reset_form = AdminResetPasswordForm()
+
+    if request.method == "POST" and edit_form.is_valid():
+        new_role = edit_form.cleaned_data["role"]
+        new_active = edit_form.cleaned_data["is_active"]
+        if (
+            not is_self
+            and original_role == CatalogUser.ROLE_ADMIN
+            and (new_role != CatalogUser.ROLE_ADMIN or not new_active)
+        ):
+            other_active_admins = (
+                User.objects.filter(is_active=True, role=CatalogUser.ROLE_ADMIN)
+                .exclude(pk=target_user.pk)
+                .exists()
+            )
+            if not other_active_admins:
+                messages.error(
+                    request, "Không thể hạ quyền hoặc khóa tài khoản Quản lý hoạt động duy nhất."
+                )
+                return redirect("users-edit", user_id=target_user.pk)
+
+        updated_user = edit_form.save()
+        messages.success(
+            request,
+            f"Đã cập nhật thông tin tài khoản @{updated_user.username} thành công.",
+        )
+        return redirect("users-edit", user_id=updated_user.pk)
+
+    reset_credentials = request.session.pop("reset_credentials", None)
+    if reset_credentials and reset_credentials.get("user_id") != str(target_user.pk):
+        reset_credentials = None
+
+    return render(
+        request,
+        "users/user_edit.html",
+        {
+            "target_user": target_user,
+            "is_self": is_self,
+            "edit_form": edit_form,
+            "reset_form": reset_form,
+            "reset_credentials": reset_credentials,
+        },
+    )
+
+
+@login_required(login_url="/login/")
+@require_POST
+def user_reset_password_view(request, user_id):
+    if not _is_manager(request.user):
+        return HttpResponseForbidden("Chỉ Quản lý mới có quyền đặt lại mật khẩu người dùng.")
+
+    target_user = get_object_or_404(User, pk=user_id)
+    is_self = target_user.pk == request.user.pk
+    reset_form = AdminResetPasswordForm(request.POST)
+
+    if reset_form.is_valid():
+        raw_password = (
+            reset_form.cleaned_data.get("new_password") or ""
+        ).strip() or generate_random_password(10)
+        target_user.set_password(raw_password)
+        target_user.save(update_fields=["password"])
+        if is_self:
+            update_session_auth_hash(request, target_user)
+
+        email_sent = False
+        if reset_form.cleaned_data.get("send_email") and target_user.email:
+            schedule_password_reset_notification(
+                username=target_user.username,
+                email=target_user.email,
+                full_name=target_user.get_full_name() or target_user.username,
+                raw_password=raw_password,
+            )
+            email_sent = True
+
+        request.session["reset_credentials"] = {
+            "user_id": str(target_user.pk),
+            "username": target_user.username,
+            "password": raw_password,
+            "email": target_user.email,
+            "email_sent": email_sent,
+        }
+        messages.success(
+            request,
+            f"Đã cấp lại mật khẩu mới cho tài khoản @{target_user.username}.",
+        )
+        return redirect("users-edit", user_id=target_user.pk)
+
+    edit_form = AdminUserEditForm(instance=target_user, is_self=is_self)
+    return render(
+        request,
+        "users/user_edit.html",
+        {
+            "target_user": target_user,
+            "is_self": is_self,
+            "edit_form": edit_form,
+            "reset_form": reset_form,
+            "reset_credentials": None,
+        },
+    )
+
+
+@login_required(login_url="/login/")
 @require_POST
 def user_delete_view(request, user_id):
     if not _is_manager(request.user):
@@ -852,6 +1132,22 @@ def user_delete_view(request, user_id):
         if not other_active_admins:
             messages.error(request, "Không thể xóa tài khoản Quản lý hoạt động duy nhất.")
             return redirect("users-list")
+
+    has_related_records = (
+        Ticket.objects.filter(Q(created_by=target_user) | Q(assignee=target_user)).exists()
+        or Comment.objects.filter(author=target_user).exists()
+        or Attachment.objects.filter(uploaded_by=target_user).exists()
+        or ExportJob.objects.filter(created_by=target_user).exists()
+        or TicketHistory.objects.filter(actor=target_user).exists()
+    )
+    if has_related_records:
+        display_name = target_user.get_full_name() or target_user.username
+        messages.error(
+            request,
+            f"Không thể xóa tài khoản {display_name} vì đã có dữ liệu lịch sử liên quan (Ticket, bình luận hoặc tệp đính kèm). "
+            "Hãy tắt trạng thái Hoạt động để khóa tài khoản thay vì xóa.",
+        )
+        return redirect("users-list")
 
     display_name = target_user.get_full_name() or target_user.username
     target_user.delete()

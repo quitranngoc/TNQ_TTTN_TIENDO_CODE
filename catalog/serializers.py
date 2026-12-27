@@ -212,6 +212,7 @@ MAX_ATTACHMENT_SIZE_BYTES = 5 * 1024 * 1024
 class AttachmentSerializer(serializers.ModelSerializer):
     id = serializers.UUIDField(source="attachment_id", read_only=True)
     uploaded_by_name = serializers.ReadOnlyField(source="uploaded_by.username")
+    download_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Attachment
@@ -220,6 +221,7 @@ class AttachmentSerializer(serializers.ModelSerializer):
             "attachment_id",
             "ticket",
             "file",
+            "download_url",
             "size",
             "uploaded_by",
             "uploaded_by_name",
@@ -229,11 +231,15 @@ class AttachmentSerializer(serializers.ModelSerializer):
             "id",
             "attachment_id",
             "ticket",
+            "download_url",
             "size",
             "uploaded_by",
             "uploaded_by_name",
             "created_at",
         ]
+
+    def get_download_url(self, obj) -> str:
+        return f"/tickets/{obj.ticket_id}/attachments/{obj.pk}/download/"
 
     def validate_file(self, uploaded_file):
         if uploaded_file.size > MAX_ATTACHMENT_SIZE_BYTES:

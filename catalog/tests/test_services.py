@@ -42,6 +42,13 @@ def test_create_ticket_rejects_invalid_sla_hours():
         create_ticket(title="Lỗi SLA không hợp lệ", sla_hours=0)
 
 
+def test_create_ticket_auto_assigns_default_sla_by_priority():
+    assert create_ticket(title="Khẩn cấp", priority="URGENT").sla_hours == 4
+    assert create_ticket(title="Cao", priority="HIGH").sla_hours == 8
+    assert create_ticket(title="Trung bình", priority="MEDIUM").sla_hours == 24
+    assert create_ticket(title="Thấp", priority="LOW").sla_hours == 48
+
+
 def test_assign_ticket_sets_agent_and_moves_open_to_in_progress():
     ticket = TicketFactory(status=Ticket.STATUS_OPEN)
     support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
@@ -90,8 +97,8 @@ def test_cannot_assign_ticket_to_employee_user():
 
 def test_get_ticket_statistics_aggregates_counts_and_unassigned():
     support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
-    TicketFactory(status=Ticket.STATUS_OPEN, assignee=None)
-    TicketFactory(status=Ticket.STATUS_RESOLVED, assignee=support)
+    TicketFactory(status=Ticket.STATUS_OPEN, assignee=None, department="Phòng Kế toán")
+    TicketFactory(status=Ticket.STATUS_RESOLVED, assignee=support, department="")
 
     stats = get_ticket_statistics()
 
@@ -103,6 +110,9 @@ def test_get_ticket_statistics_aggregates_counts_and_unassigned():
     assignee_map = {item["assignee__username"]: item["total"] for item in stats["by_assignee"]}
     assert assignee_map[support.username] == 1
     assert assignee_map[None] == 1
+    dept_map = {item["department"]: item["total"] for item in stats["by_department"]}
+    assert dept_map["Phòng Kế toán"] == 1
+    assert dept_map["Chưa cập nhật"] == 1
 
 
 def test_get_ticket_list_filters_by_processed_status_and_assignee():

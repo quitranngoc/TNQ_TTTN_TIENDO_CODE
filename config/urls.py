@@ -19,7 +19,9 @@ from catalog.web_views import (
     register_view,
     user_create_view,
     user_delete_view,
+    user_edit_view,
     user_list_view,
+    user_reset_password_view,
     user_update_role_view,
     web_dashboard_view,
 )
@@ -37,6 +39,12 @@ urlpatterns = [
     path("categories/<uuid:pk>/delete/", category_delete_view, name="categories-delete"),
     path("users/", user_list_view, name="users-list"),
     path("users/create/", user_create_view, name="users-create"),
+    path("users/<uuid:user_id>/edit/", user_edit_view, name="users-edit"),
+    path(
+        "users/<uuid:user_id>/reset-password/",
+        user_reset_password_view,
+        name="users-reset-password",
+    ),
     path("users/<uuid:user_id>/update/", user_update_role_view, name="users-update"),
     path("users/<uuid:user_id>/delete/", user_delete_view, name="users-delete"),
     path("tickets/", include("catalog.web_urls")),

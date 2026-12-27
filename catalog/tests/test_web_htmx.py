@@ -308,6 +308,9 @@ def test_web_edit_and_delete_ticket_permissions(client):
     assert client.get(f"/tickets/{ticket.pk}/edit/").status_code == 403
 
     client.force_login(support)
+    support_edit_page = client.get(f"/tickets/{ticket.pk}/edit/").content.decode("utf-8")
+    assert 'name="sla_hours"' not in support_edit_page
+    original_sla = ticket.sla_hours
     support_edit = client.post(
         f"/tickets/{ticket.pk}/edit/",
         {
@@ -315,16 +318,31 @@ def test_web_edit_and_delete_ticket_permissions(client):
             "category": str(cat.id),
             "department": "Kế toán",
             "priority": "URGENT",
-            "sla_hours": 2,
-            "description": "Cập nhật SLA",
+            "sla_hours": 99,
+            "description": "Cập nhật nội dung",
         },
     )
     assert support_edit.status_code == 302
     ticket.refresh_from_db()
-    assert ticket.sla_hours == 2
+    assert ticket.title == "Tiêu đề chăm sóc cập nhật"
+    assert ticket.sla_hours == original_sla
     assert client.post(f"/tickets/{ticket.pk}/delete/").status_code == 403
 
     client.force_login(admin_user)
+    admin_edit = client.post(
+        f"/tickets/{ticket.pk}/edit/",
+        {
+            "title": "Tiêu đề admin cập nhật SLA",
+            "category": str(cat.id),
+            "department": "Kế toán",
+            "priority": "URGENT",
+            "sla_hours": 2,
+            "description": "Admin chỉnh SLA",
+        },
+    )
+    assert admin_edit.status_code == 302
+    ticket.refresh_from_db()
+    assert ticket.sla_hours == 2
     del_resp = client.post(f"/tickets/{ticket.pk}/delete/")
     assert del_resp.status_code == 302
     assert not Ticket.objects.filter(pk=ticket.pk).exists()
@@ -680,3 +698,271 @@ def test_strict_employee_isolation_and_closed_ticket_lock_web(client):
         ).status_code
         == 403
     )
+
+
+def test_web_ticket_search_by_uuid_short_code_and_creator_filter(client):
+    emp_a = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, last_name="Trần", first_name="Quí")
+    emp_b = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, last_name="Lê", first_name="Lan")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    t_a = TicketFactory(title="Lỗi màn hình HDMI", created_by=emp_a)
+    t_b = TicketFactory(title="Lỗi máy in kế toán", created_by=emp_b)
+
+    client.force_login(emp_a)
+    emp_html = client.get("/tickets/").content.decode("utf-8")
+    assert 'name="creator"' not in emp_html
+    assert "Người tạo</th>" not in emp_html
+
+    client.force_login(support)
+    staff_html = client.get("/tickets/").content.decode("utf-8")
+    assert 'name="creator"' in staff_html
+    assert "Người tạo</th>" in staff_html
+    assert "Trần Quí" in staff_html
+    assert "Lê Lan" in staff_html
+
+    by_uuid = client.get(f"/tickets/?q={t_a.pk}", HTTP_HX_REQUEST="true").content.decode("utf-8")
+    assert t_a.title in by_uuid
+    assert t_b.title not in by_uuid
+
+    by_short = client.get(
+        f"/tickets/?q=%23{t_b.short_code}", HTTP_HX_REQUEST="true"
+    ).content.decode("utf-8")
+    assert t_b.title in by_short
+    assert t_a.title not in by_short
+
+    by_creator = client.get(f"/tickets/?creator={emp_a.pk}", HTTP_HX_REQUEST="true").content.decode(
+        "utf-8"
+    )
+    assert t_a.title in by_creator
+    assert t_b.title not in by_creator
+
+
+def test_strict_least_privilege_comments_attachments_download_closed_freeze_and_user_delete(client):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    other_emp = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    assignee = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    peer_support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+
+    ticket = TicketFactory(
+        title="Lỗi dữ liệu báo cáo tài chính",
+        created_by=creator,
+        assignee=assignee,
+        status=Ticket.STATUS_IN_PROGRESS,
+    )
+    cmt = Comment.objects.create(ticket=ticket, author=creator, content="Mật khẩu tạm gửi riêng")
+    att = Attachment.objects.create(
+        ticket=ticket,
+        file=SimpleUploadedFile("secret.pdf", b"%PDF-1.4 secret", content_type="application/pdf"),
+        size=15,
+        uploaded_by=creator,
+    )
+    TicketHistory.objects.create(
+        ticket=ticket,
+        actor=creator,
+        action=TicketHistory.ACTION_COMMENTED,
+        note="Mật khẩu tạm gửi riêng",
+    )
+
+    client.force_login(peer_support)
+    peer_html = client.get(f"/tickets/{ticket.pk}/").content.decode("utf-8")
+    assert ticket.title in peer_html
+    assert "Mật khẩu tạm gửi riêng" not in peer_html
+    assert "secret.pdf" not in peer_html
+    assert "bảo mật thông tin nội bộ" in peer_html
+    assert (
+        client.post(f"/tickets/{ticket.pk}/comments/", {"content": "Nhảy vào"}).status_code == 403
+    )
+    assert client.get(f"/tickets/{ticket.pk}/attachments/{att.pk}/download/").status_code == 403
+    assert 'id="exportExcelBtn"' not in client.get("/").content.decode("utf-8")
+
+    client.force_login(other_emp)
+    assert client.get(f"/tickets/{ticket.pk}/attachments/{att.pk}/download/").status_code == 403
+
+    client.force_login(creator)
+    dl_creator = client.get(f"/tickets/{ticket.pk}/attachments/{att.pk}/download/")
+    assert dl_creator.status_code == 200
+    assert b"".join(dl_creator.streaming_content) == b"%PDF-1.4 secret"
+
+    client.force_login(assignee)
+    dl_assignee = client.get(f"/tickets/{ticket.pk}/attachments/{att.pk}/download/")
+    assert dl_assignee.status_code == 200
+    assert b"".join(dl_assignee.streaming_content) == b"%PDF-1.4 secret"
+    assert (
+        client.post(
+            f"/tickets/{ticket.pk}/workflow/",
+            {"status": Ticket.STATUS_CLOSED},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/tickets/{ticket.pk}/workflow/",
+            {"status": Ticket.STATUS_RESOLVED},
+        ).status_code
+        == 302
+    )
+
+    client.force_login(admin_user)
+    assert (
+        client.post(
+            f"/tickets/{ticket.pk}/workflow/",
+            {"status": Ticket.STATUS_CLOSED},
+        ).status_code
+        == 302
+    )
+    client.force_login(creator)
+    assert client.post(f"/tickets/{ticket.pk}/comments/{cmt.pk}/delete/").status_code == 403
+    assert client.post(f"/tickets/{ticket.pk}/attachments/{att.pk}/delete/").status_code == 403
+
+    open_assigned = TicketFactory(
+        title="Phiếu đã gán nhưng còn OPEN",
+        created_by=creator,
+        assignee=assignee,
+        status=Ticket.STATUS_OPEN,
+    )
+    assert client.get(f"/tickets/{open_assigned.pk}/edit/").status_code == 403
+
+    client.force_login(admin_user)
+    del_resp = client.post(f"/users/{creator.pk}/delete/", follow=True)
+    assert del_resp.status_code == 200
+    assert get_user_model().objects.filter(pk=creator.pk).exists()
+    assert "dữ liệu lịch sử" in del_resp.content.decode("utf-8")
+
+
+def test_web_department_filter_and_dashboard_department_breakdown(client):
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    t_it = TicketFactory(title="Lỗi server build", department="Phòng Kỹ thuật")
+    t_hr = TicketFactory(title="Lỗi phần mềm chấm công", department="Phòng Nhân sự")
+    t_empty = TicketFactory(title="Lỗi chung không ghi phòng", department="")
+
+    client.force_login(support)
+    dash_html = client.get("/").content.decode("utf-8")
+    assert 'id="departmentBreakdown"' in dash_html
+
+    list_html = client.get("/tickets/").content.decode("utf-8")
+    assert 'name="department"' in list_html
+    assert "Phòng Kỹ thuật" in list_html
+    assert "Phòng Nhân sự" in list_html
+
+    filtered_it = client.get(
+        "/tickets/?department=Phòng+Kỹ+thuật", HTTP_HX_REQUEST="true"
+    ).content.decode("utf-8")
+    assert t_it.title in filtered_it
+    assert t_hr.title not in filtered_it
+
+    filtered_empty = client.get(
+        "/tickets/?department=__empty__", HTTP_HX_REQUEST="true"
+    ).content.decode("utf-8")
+    assert t_empty.title in filtered_empty
+    assert t_it.title not in filtered_empty
+
+
+def test_category_search_by_name_id_and_status_filter_and_default_sla(client):
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+    employee = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    c_active = CategoryFactory(name="Hạ tầng mạng", description="Switch và Wi-Fi", is_active=True)
+    c_hidden = CategoryFactory(name="Thiết bị cũ", description="Không còn cấp", is_active=False)
+
+    client.force_login(admin_user)
+    by_name = client.get("/categories/?q=Hạ+tầng").content.decode("utf-8")
+    assert c_active.name in by_name
+    assert c_hidden.name not in by_name
+
+    by_short_id = client.get(f"/categories/?q=%23{str(c_hidden.pk)[-4:]}").content.decode("utf-8")
+    assert c_hidden.name in by_short_id
+    assert c_active.name not in by_short_id
+
+    by_full_uuid = client.get(f"/categories/?q={c_active.pk}").content.decode("utf-8")
+    assert c_active.name in by_full_uuid
+    assert c_hidden.name not in by_full_uuid
+
+    only_inactive = client.get("/categories/?status=inactive").content.decode("utf-8")
+    assert c_hidden.name in only_inactive
+    assert c_active.name not in only_inactive
+
+    client.force_login(employee)
+    resp = client.post(
+        "/tickets/new/",
+        {
+            "title": "Mất mạng phòng họp gấp",
+            "priority": "URGENT",
+            "sla_hours": 1,
+        },
+    )
+    assert resp.status_code == 302
+    created = Ticket.objects.get(title="Mất mạng phòng họp gấp")
+    assert created.sla_hours == 4
+
+
+def test_admin_edit_user_username_and_reset_random_password(
+    client, django_capture_on_commit_callbacks
+):
+    from django.core import mail
+
+    employee = UserFactory(
+        username="emp_old",
+        email="emp_old@ticketdesk.local",
+        role=CatalogUser.ROLE_EMPLOYEE,
+    )
+    other_emp = UserFactory(username="emp_taken", role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+
+    for non_admin in (employee, support):
+        client.force_login(non_admin)
+        assert client.get(f"/users/{employee.pk}/edit/").status_code == 403
+        assert client.post(f"/users/{employee.pk}/reset-password/").status_code == 403
+
+    client.force_login(admin_user)
+    by_id_html = client.get(f"/users/?q=%23{str(employee.pk)[-4:]}").content.decode("utf-8")
+    assert "emp_old" in by_id_html
+
+    dup_resp = client.post(
+        f"/users/{employee.pk}/edit/",
+        {
+            "username": other_emp.username,
+            "last_name": "Lê",
+            "first_name": "Nam",
+            "email": "emp_new@ticketdesk.local",
+            "role": CatalogUser.ROLE_EMPLOYEE,
+            "is_active": "on",
+        },
+    )
+    assert dup_resp.status_code == 200
+    assert "đã được sử dụng" in dup_resp.content.decode("utf-8")
+
+    ok_edit = client.post(
+        f"/users/{employee.pk}/edit/",
+        {
+            "username": "emp_renamed",
+            "last_name": "Lê",
+            "first_name": "Nam",
+            "email": "emp_new@ticketdesk.local",
+            "role": CatalogUser.ROLE_SUPPORT,
+            "is_active": "on",
+        },
+    )
+    assert ok_edit.status_code == 302
+    employee.refresh_from_db()
+    assert employee.username == "emp_renamed"
+    assert employee.get_full_name() == "Lê Nam"
+    assert employee.email == "emp_new@ticketdesk.local"
+    assert employee.role == CatalogUser.ROLE_SUPPORT
+
+    with django_capture_on_commit_callbacks(execute=True):
+        reset_resp = client.post(
+            f"/users/{employee.pk}/reset-password/",
+            {"new_password": "", "send_email": "on"},
+            follow=True,
+        )
+    assert reset_resp.status_code == 200
+    assert "Mật khẩu tạm mới vừa cấp lại" in reset_resp.content.decode("utf-8")
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["emp_new@ticketdesk.local"]
+
+    pwd_line = next(
+        line for line in mail.outbox[0].body.splitlines() if "Mật khẩu tạm thời mới:" in line
+    )
+    new_pwd = pwd_line.split(":", 1)[1].strip()
+    employee.refresh_from_db()
+    assert employee.check_password(new_pwd) is True

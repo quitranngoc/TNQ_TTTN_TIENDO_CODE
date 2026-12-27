@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Sửa tài khoản @{{ target_user.username }} | TicketDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h1 class="page-title">Chỉnh sửa tài khoản @{{ target_user.username }}</h1>
+    <p class="page-subtitle">
+      Mã tài khoản: <code>#{{ target_user.pk|stringformat:"s"|slice:"-4:"|upper }}</code>
+      <span class="text-muted">({{ target_user.pk }})</span>
+    </p>
+  </div>
+  <a href="{% url 'users-list' %}" class="btn btn-outline-secondary btn-sm">← Danh sách người dùng</a>
+</div>
+
+{% if reset_credentials %}
+  <div class="alert alert-success alert-dismissible fade show mb-3" role="alert">
+    <div class="fw-semibold mb-1">
+      <i class="bi bi-check-circle me-1"></i>Mật khẩu tạm mới vừa cấp lại (chỉ hiển thị một lần):
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3 small">
+      <span>Tên đăng nhập: <code id="resetUsername">{{ reset_credentials.username }}</code></span>
+      <span>Mật khẩu mới: <code id="resetPassword">{{ reset_credentials.password }}</code></span>
+      <button type="button"
+              class="btn btn-outline-success btn-sm py-0 px-2"
+              id="copyResetCredsBtn">
+        <i class="bi bi-clipboard me-1"></i>Sao chép
+      </button>
+    </div>
+    {% if reset_credentials.email_sent %}
+      <div class="small text-muted mt-1">
+        <i class="bi bi-envelope-check me-1"></i>Đã gửi thông báo mật khẩu mới tới email <strong>{{ reset_credentials.email }}</strong>.
+      </div>
+    {% endif %}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="td-card h-100">
+      <h2 class="card-section-title">
+        <i class="bi bi-person-gear text-primary me-1"></i>Thông tin tài khoản
+      </h2>
+      <form method="post" action="{% url 'users-edit' target_user.pk %}">
+        {% csrf_token %}
+        <div class="mb-3">
+          <label for="{{ edit_form.username.id_for_label }}" class="form-label">{{ edit_form.username.label }} *</label>
+          {{ edit_form.username }}
+          {% if edit_form.username.errors %}
+            <div class="text-danger small mt-1">{{ edit_form.username.errors|join:", " }}</div>
+          {% endif %}
+          <div class="text-muted mt-1" style="font-size:12px;">
+            Chỉ nên đổi tên đăng nhập khi tạo nhầm chính tả; dữ liệu Ticket và lịch sử cũ vẫn giữ nguyên theo mã UUID.
+          </div>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div class="col-sm-7">
+            <label for="{{ edit_form.last_name.id_for_label }}" class="form-label">{{ edit_form.last_name.label }}</label>
+            {{ edit_form.last_name }}
+          </div>
+          <div class="col-sm-5">
+            <label for="{{ edit_form.first_name.id_for_label }}" class="form-label">{{ edit_form.first_name.label }}</label>
+            {{ edit_form.first_name }}
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label for="{{ edit_form.email.id_for_label }}" class="form-label">{{ edit_form.email.label }}</label>
+          {{ edit_form.email }}
+          {% if edit_form.email.errors %}
+            <div class="text-danger small mt-1">{{ edit_form.email.errors|join:", " }}</div>
+          {% endif %}
+        </div>
+
+        <div class="row g-2 align-items-center mb-3">
+          <div class="col-sm-6">
+            <label for="{{ edit_form.role.id_for_label }}" class="form-label">{{ edit_form.role.label }}</label>
+            {{ edit_form.role }}
+          </div>
+          <div class="col-sm-6 pt-sm-4">
+            <div class="form-check">
+              {{ edit_form.is_active }}
+              <label for="{{ edit_form.is_active.id_for_label }}" class="form-check-label small">
+                {{ edit_form.is_active.label }}
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {% if is_self %}
+          <div class="text-muted small mb-3">
+            <i class="bi bi-info-circle me-1"></i>Bạn không thể tự thay đổi vai trò hoặc khóa tài khoản đang đăng nhập.
+          </div>
+        {% endif %}
+
+        <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+          <a href="{% url 'users-list' %}" class="btn btn-outline-secondary btn-sm">Hủy</a>
+          <button type="submit" class="btn btn-primary btn-sm">
+            <i class="bi bi-check-lg me-1"></i>Lưu thông tin
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="td-card h-100">
+      <h2 class="card-section-title">
+        <i class="bi bi-key text-warning me-1"></i>Cấp lại mật khẩu
+      </h2>
+      <p class="text-muted small mb-3">
+        Hỗ trợ nhân viên khi quên mật khẩu. Có thể nhập mật khẩu mới hoặc bấm <strong>Ngẫu nhiên</strong> (hoặc để trống để hệ thống tự sinh mật khẩu an toàn).
+      </p>
+      <form method="post" action="{% url 'users-reset-password' target_user.pk %}">
+        {% csrf_token %}
+        <div class="mb-3">
+          <label for="{{ reset_form.new_password.id_for_label }}" class="form-label">
+            {{ reset_form.new_password.label }}
+          </label>
+          <div class="input-group">
+            {{ reset_form.new_password }}
+            <button type="button"
+                    class="btn btn-outline-secondary"
+                    id="toggleResetPassword"
+                    title="Hiện / Ẩn mật khẩu">
+              <i class="bi bi-eye"></i>
+            </button>
+            <button type="button"
+                    class="btn btn-outline-primary"
+                    id="generateResetPasswordBtn"
+                    title="Tạo mật khẩu ngẫu nhiên an toàn">
+              <i class="bi bi-shuffle me-1"></i>Ngẫu nhiên
+            </button>
+            <button type="button"
+                    class="btn btn-outline-secondary"
+                    id="copyResetInputBtn"
+                    title="Sao chép mật khẩu">
+              <i class="bi bi-clipboard"></i>
+            </button>
+          </div>
+          {% if reset_form.new_password.errors %}
+            <div class="text-danger small mt-1">{{ reset_form.new_password.errors|join:", " }}</div>
+          {% endif %}
+        </div>
+
+        <div class="form-check mb-3">
+          {{ reset_form.send_email }}
+          <label for="{{ reset_form.send_email.id_for_label }}" class="form-check-label small">
+            {{ reset_form.send_email.label }}
+          </label>
+          {% if not target_user.email %}
+            <div class="text-muted" style="font-size:11.5px;">Tài khoản này chưa có email nên sẽ không gửi thư.</div>
+          {% endif %}
+        </div>
+
+        <button type="submit" class="btn btn-warning btn-sm w-100">
+          <i class="bi bi-arrow-repeat me-1"></i>Đặt lại mật khẩu
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const pwdInput = document.getElementById("{{ reset_form.new_password.id_for_label }}");
+    const toggleBtn = document.getElementById("toggleResetPassword");
+    const randomBtn = document.getElementById("generateResetPasswordBtn");
+    const copyInputBtn = document.getElementById("copyResetInputBtn");
+    const copyCredsBtn = document.getElementById("copyResetCredsBtn");
+
+    function generateSecurePassword(len = 10) {
+      const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+      const lower = "abcdefghijkmnopqrstuvwxyz";
+      const digits = "23456789";
+      const all = upper + lower + digits;
+      const randIndex = (max) => {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return arr[0] % max;
+      };
+      const chars = [
+        upper[randIndex(upper.length)],
+        lower[randIndex(lower.length)],
+        digits[randIndex(digits.length)],
+      ];
+      for (let i = 3; i < len; i++) {
+        chars.push(all[randIndex(all.length)]);
+      }
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = randIndex(i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+      }
+      return chars.join("");
+    }
+
+    if (toggleBtn && pwdInput) {
+      toggleBtn.addEventListener("click", function () {
+        const showing = pwdInput.type === "text";
+        pwdInput.type = showing ? "password" : "text";
+        toggleBtn.innerHTML = showing ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
+      });
+    }
+
+    if (randomBtn && pwdInput) {
+      randomBtn.addEventListener("click", function () {
+        pwdInput.value = generateSecurePassword(10);
+        pwdInput.type = "text";
+        if (toggleBtn) toggleBtn.innerHTML = '<i class="bi bi-eye-slash"></i>';
+      });
+    }
+
+    if (copyInputBtn && pwdInput) {
+      copyInputBtn.addEventListener("click", function () {
+        if (!pwdInput.value) return;
+        navigator.clipboard?.writeText(pwdInput.value);
+        copyInputBtn.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+        setTimeout(() => { copyInputBtn.innerHTML = '<i class="bi bi-clipboard"></i>'; }, 1500);
+      });
+    }
+
+    if (copyCredsBtn) {
+      copyCredsBtn.addEventListener("click", function () {
+        const u = document.getElementById("resetUsername")?.textContent || "";
+        const p = document.getElementById("resetPassword")?.textContent || "";
+        navigator.clipboard?.writeText(`Tài khoản: ${u}\nMật khẩu mới: ${p}`);
+        copyCredsBtn.innerHTML = '<i class="bi bi-check2 me-1"></i>Đã sao chép';
+        setTimeout(() => {
+          copyCredsBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Sao chép';
+        }, 1800);
+      });
+    }
+  })();
+</script>
+{% endblock %}

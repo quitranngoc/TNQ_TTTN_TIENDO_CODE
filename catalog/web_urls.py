@@ -8,6 +8,7 @@ from .web_views import (
     ticket_delete_attachment_view,
     ticket_delete_comment_view,
     ticket_delete_view,
+    ticket_download_attachment_view,
     ticket_edit_view,
     ticket_update_workflow_view,
     ticket_upload_attachment_view,
@@ -28,6 +29,11 @@ urlpatterns = [
         name="delete-comment",
     ),
     path("<uuid:pk>/attachments/", ticket_upload_attachment_view, name="upload-attachment"),
+    path(
+        "<uuid:pk>/attachments/<uuid:attachment_id>/download/",
+        ticket_download_attachment_view,
+        name="download-attachment",
+    ),
     path(
         "<uuid:pk>/attachments/<uuid:attachment_id>/delete/",
         ticket_delete_attachment_view,

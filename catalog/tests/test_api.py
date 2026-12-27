@@ -156,16 +156,21 @@ def test_employee_can_create_and_delete_own_open_unassigned_ticket_only(api):
     assert not Ticket.objects.filter(pk=own_open_unassigned.pk).exists()
 
 
-def test_support_can_update_assigned_ticket_but_cannot_assign_or_delete_ticket(api):
+def test_support_can_update_assigned_ticket_but_cannot_change_sla_assign_or_delete_ticket(api):
     support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
     other_support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
-    ticket = TicketFactory(status=Ticket.STATUS_OPEN, assignee=support)
+    ticket = TicketFactory(status=Ticket.STATUS_OPEN, assignee=support, sla_hours=12)
     other_ticket = TicketFactory(status=Ticket.STATUS_IN_PROGRESS, assignee=other_support)
     api.force_authenticate(support)
 
+    patch_sla_denied = api.patch(
+        f"/api/v1/tickets/{ticket.id}/",
+        {"sla_hours": 99},
+        format="json",
+    )
     patch_ok = api.patch(
         f"/api/v1/tickets/{ticket.id}/",
-        {"sla_hours": 8, "status": Ticket.STATUS_IN_PROGRESS},
+        {"status": Ticket.STATUS_IN_PROGRESS},
         format="json",
     )
     patch_other = api.patch(
@@ -180,9 +185,10 @@ def test_support_can_update_assigned_ticket_but_cannot_assign_or_delete_ticket(a
     )
     delete_resp = api.delete(f"/api/v1/tickets/{ticket.id}/")
 
+    assert patch_sla_denied.status_code == status.HTTP_403_FORBIDDEN
     assert patch_ok.status_code == status.HTTP_200_OK
     ticket.refresh_from_db()
-    assert ticket.sla_hours == 8
+    assert ticket.sla_hours == 12
     assert ticket.status == Ticket.STATUS_IN_PROGRESS
     assert patch_other.status_code == status.HTTP_403_FORBIDDEN
     assert patch_assign.status_code == status.HTTP_400_BAD_REQUEST
@@ -250,8 +256,8 @@ def test_admin_can_delete_ticket(api):
 
 
 def test_create_ticket_validation_rejects_invalid_sla_and_missing_title(api):
-    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
-    api.force_authenticate(support)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+    api.force_authenticate(admin_user)
 
     bad_sla_resp = api.post(
         "/api/v1/tickets/",
@@ -493,11 +499,11 @@ def test_strict_employee_isolation_and_closed_ticket_lock_api(api):
 
     create_resp = api.post(
         "/api/v1/tickets/",
-        {"title": "Nhân viên tạo có SLA giả", "sla_hours": 1},
+        {"title": "Nhân viên tạo có SLA giả", "priority": "URGENT", "sla_hours": 1},
         format="json",
     )
     assert create_resp.status_code == status.HTTP_201_CREATED
-    assert create_resp.data["sla_hours"] is None
+    assert create_resp.data["sla_hours"] == 4
 
     assert (
         api.patch(
@@ -535,3 +541,107 @@ def test_swagger_docs_and_schema_are_admin_only(api):
     api.force_authenticate(admin_user)
     assert api.get("/docs").status_code == status.HTTP_200_OK
     assert api.get("/api/schema/").status_code == status.HTTP_200_OK
+
+
+def test_api_search_ticket_by_uuid_and_filter_by_creator(api):
+    emp_a = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    emp_b = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    t_a = TicketFactory(title="Lỗi cáp mạng tầng 2", created_by=emp_a)
+    t_b = TicketFactory(title="Lỗi máy quét hóa đơn", created_by=emp_b)
+
+    api.force_authenticate(support)
+
+    by_uuid = api.get(f"/api/v1/tickets/?search={t_a.pk}")
+    assert by_uuid.status_code == status.HTTP_200_OK
+    assert by_uuid.data["count"] == 1
+    assert by_uuid.data["results"][0]["id"] == str(t_a.pk)
+
+    by_short = api.get(f"/api/v1/tickets/?search=%23{t_b.short_code}")
+    assert by_short.status_code == status.HTTP_200_OK
+    assert by_short.data["count"] == 1
+    assert by_short.data["results"][0]["id"] == str(t_b.pk)
+
+    by_creator = api.get(f"/api/v1/tickets/?created_by={emp_a.pk}")
+    assert by_creator.status_code == status.HTTP_200_OK
+    assert by_creator.data["count"] == 1
+    assert by_creator.data["results"][0]["id"] == str(t_a.pk)
+
+    TicketFactory(title="Lỗi WiFi Marketing", department="Phòng Marketing")
+    by_dept = api.get("/api/v1/tickets/?department=Phòng+Marketing")
+    assert by_dept.status_code == status.HTTP_200_OK
+    assert by_dept.data["count"] == 1
+    assert by_dept.data["results"][0]["department"] == "Phòng Marketing"
+
+    stats_resp = api.get("/api/v1/dashboard/statistics/")
+    assert stats_resp.status_code == status.HTTP_200_OK
+    assert any(
+        item["department"] == "Phòng Marketing"
+        for item in stats_resp.data["statistics"]["by_department"]
+    )
+
+
+def test_api_strict_least_privilege_for_peer_support_close_and_employee_assigned_edit(api):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE)
+    assignee = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    peer_support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+
+    ticket = TicketFactory(
+        created_by=creator,
+        assignee=assignee,
+        status=Ticket.STATUS_IN_PROGRESS,
+    )
+    TicketHistory.objects.create(
+        ticket=ticket,
+        actor=creator,
+        action=TicketHistory.ACTION_CREATED,
+        new_value="Mới tiếp nhận",
+    )
+    TicketHistory.objects.create(
+        ticket=ticket,
+        actor=creator,
+        action=TicketHistory.ACTION_COMMENTED,
+        note="Thông tin nhạy cảm",
+    )
+
+    api.force_authenticate(peer_support)
+    assert api.get(f"/api/v1/tickets/{ticket.id}/attachments/").status_code == 403
+    hist_resp = api.get(f"/api/v1/tickets/{ticket.id}/history/")
+    assert hist_resp.status_code == 200
+    assert all(item["action"] != TicketHistory.ACTION_COMMENTED for item in hist_resp.data)
+
+    api.force_authenticate(assignee)
+    assert (
+        api.patch(
+            f"/api/v1/tickets/{ticket.id}/",
+            {"status": Ticket.STATUS_CLOSED},
+            format="json",
+        ).status_code
+        == 403
+    )
+
+    open_assigned = TicketFactory(
+        created_by=creator,
+        assignee=assignee,
+        status=Ticket.STATUS_OPEN,
+    )
+    api.force_authenticate(creator)
+    assert (
+        api.patch(
+            f"/api/v1/tickets/{open_assigned.id}/",
+            {"title": "Đổi tiêu đề khi đã gán"},
+            format="json",
+        ).status_code
+        == 403
+    )
+
+    api.force_authenticate(admin_user)
+    assert (
+        api.patch(
+            f"/api/v1/tickets/{ticket.id}/",
+            {"status": Ticket.STATUS_CLOSED},
+            format="json",
+        ).status_code
+        == 200
+    )
