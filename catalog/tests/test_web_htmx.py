@@ -781,12 +781,12 @@ def test_strict_least_privilege_comments_attachments_download_closed_freeze_and_
     client.force_login(creator)
     dl_creator = client.get(f"/tickets/{ticket.pk}/attachments/{att.pk}/download/")
     assert dl_creator.status_code == 200
-    dl_creator.close()
+    assert b"".join(dl_creator.streaming_content) == b"%PDF-1.4 secret"
 
     client.force_login(assignee)
     dl_assignee = client.get(f"/tickets/{ticket.pk}/attachments/{att.pk}/download/")
     assert dl_assignee.status_code == 200
-    dl_assignee.close()
+    assert b"".join(dl_assignee.streaming_content) == b"%PDF-1.4 secret"
     assert (
         client.post(
             f"/tickets/{ticket.pk}/workflow/",
