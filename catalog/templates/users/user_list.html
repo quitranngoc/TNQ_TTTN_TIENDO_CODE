@@ -126,7 +126,7 @@
              name="q"
              value="{{ filters.q }}"
              class="form-control form-control-sm"
-             placeholder="Nhập tên đăng nhập, họ tên hoặc email...">
+             placeholder="Nhập mã, tên đăng nhập, họ tên hoặc email...">
     </div>
     <div class="col-md-3">
       <label class="form-label">Lọc theo vai trò</label>
@@ -208,11 +208,16 @@
                     <span class="text-muted small">Đang đăng nhập</span>
                   {% endif %}
                 </form>
+                <a href="{% url 'users-edit' u.pk %}"
+                   class="btn btn-outline-secondary btn-sm"
+                   title="Sửa tài khoản &amp; cấp lại mật khẩu">
+                  <i class="bi bi-pencil-square me-1"></i>Sửa
+                </a>
                 {% if u.pk != request.user.pk %}
                   <form method="post"
                         action="{% url 'users-delete' u.pk %}"
                         class="m-0"
-                        onsubmit="return confirm('Bạn có chắc muốn xóa tài khoản @{{ u.username }}? Các Ticket cũ của tài khoản này vẫn được giữ nguyên.');">
+                        onsubmit="return confirm('Bạn có chắc muốn xóa tài khoản @{{ u.username }}? (Chỉ xóa được tài khoản chưa có dữ liệu lịch sử)');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-outline-danger btn-sm" title="Xóa tài khoản">
                       <i class="bi bi-trash"></i>

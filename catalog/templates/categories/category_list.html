@@ -12,6 +12,33 @@
 
 <div class="row g-3">
   <div class="col-lg-8">
+    <div class="td-card mb-3">
+      <form method="get" action="{% url 'categories-list' %}" class="row g-2 align-items-end">
+        <div class="col-md-5 col-sm-12">
+          <label class="form-label">Tìm kiếm danh mục</label>
+          <input type="search"
+                 name="q"
+                 value="{{ filters.q }}"
+                 class="form-control form-control-sm"
+                 placeholder="Nhập mã danh mục, tên hoặc mô tả...">
+        </div>
+        <div class="col-md-3 col-sm-6">
+          <label class="form-label">Trạng thái</label>
+          <select name="status" class="form-select form-select-sm">
+            <option value="">Tất cả trạng thái</option>
+            <option value="active" {% if filters.status == "active" %}selected{% endif %}>Đang hoạt động</option>
+            <option value="inactive" {% if filters.status == "inactive" %}selected{% endif %}>Tạm ẩn</option>
+          </select>
+        </div>
+        <div class="col-md-4 col-sm-6 d-flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm">
+            <i class="bi bi-search me-1"></i>Lọc
+          </button>
+          <a href="{% url 'categories-list' %}" class="btn btn-outline-secondary btn-sm">Đặt lại</a>
+        </div>
+      </form>
+    </div>
+
     <div class="td-card">
       <h2 class="card-section-title">Danh sách danh mục ({{ categories|length }})</h2>
       <div class="table-responsive">
@@ -55,7 +82,9 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="6" class="text-center text-muted py-4">Chưa có danh mục nào.</td>
+                <td colspan="6" class="text-center text-muted py-4">
+                  {% if filters.q or filters.status %}Không tìm thấy danh mục phù hợp.{% else %}Chưa có danh mục nào.{% endif %}
+                </td>
               </tr>
             {% endfor %}
           </tbody>

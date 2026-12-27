@@ -26,14 +26,15 @@ class TicketPermission(permissions.BasePermission):
     """
     Phân quyền chặt chẽ thao tác trên Ticket:
     - Bắt buộc đăng nhập cho mọi thao tác.
-    - Nhân viên (employee): chỉ xem/sửa phiếu do mình tạo khi còn OPEN (không sửa status/assignee/SLA);
-      chỉ được xóa phiếu do mình tạo khi còn OPEN và chưa phân công.
-    - Nhân viên hỗ trợ (support): xem mọi phiếu; sửa & đổi trạng thái phiếu được giao (khi chưa CLOSED);
-      chỉ được xóa phiếu do mình tạo khi còn OPEN và chưa phân công.
-    - Quản lý (admin): toàn quyền xem, sửa, phân công, mở lại và xóa.
+    - Nhân viên (employee): chỉ xem/sửa/xóa phiếu do mình tạo khi còn OPEN và chưa phân công
+      (không sửa status/assignee/SLA).
+    - Nhân viên hỗ trợ (support): xem mọi phiếu; chỉ sửa & đổi trạng thái phiếu được giao
+      (khi chưa CLOSED, không được tự chuyển sang CLOSED); được sửa/xóa phiếu tự tạo khi OPEN & chưa gán.
+    - Quản lý (admin): toàn quyền xem, sửa, phân công, đóng/mở lại và xóa.
     """
 
     EMPLOYEE_FORBIDDEN_FIELDS = {"status", "assignee", "sla_hours", "is_active"}
+    SUPPORT_FORBIDDEN_FIELDS = {"sla_hours"}
 
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
@@ -62,12 +63,22 @@ class TicketPermission(permissions.BasePermission):
                 return False
 
             if role == User.ROLE_SUPPORT:
+                if request.data.get("status") == Ticket.STATUS_CLOSED:
+                    return False
+                if any(field in request.data for field in self.SUPPORT_FORBIDDEN_FIELDS):
+                    return False
                 return obj.assignee_id == request.user.pk or (
-                    obj.created_by_id == request.user.pk and obj.status == Ticket.STATUS_OPEN
+                    obj.created_by_id == request.user.pk
+                    and obj.status == Ticket.STATUS_OPEN
+                    and obj.assignee_id is None
                 )
 
             if role == User.ROLE_EMPLOYEE:
-                if obj.created_by_id != request.user.pk or obj.status != Ticket.STATUS_OPEN:
+                if (
+                    obj.created_by_id != request.user.pk
+                    or obj.status != Ticket.STATUS_OPEN
+                    or obj.assignee_id is not None
+                ):
                     return False
                 return not any(field in request.data for field in self.EMPLOYEE_FORBIDDEN_FIELDS)
 

@@ -1,6 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Tổng quan | TicketDesk{% endblock %}
 
+{% block extra_head %}
+<style>
+  .kpi-card {
+    border-top-width: 2px;
+  }
+  .kpi-primary {
+    border-top-color: #1d4ed8;
+  }
+  .kpi-neutral {
+    border-top-color: #cbd5e1;
+  }
+  .kpi-danger {
+    background-color: #fff8f8;
+    border-top-color: #dc2626;
+  }
+  .kpi-success {
+    background-color: #f6fdf9;
+    border-top-color: #16a34a;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div>
@@ -15,9 +37,11 @@
     <a href="{% url 'tickets:create' %}" class="btn btn-primary btn-sm">
       <i class="bi bi-plus-circle me-1"></i>Tạo Ticket
     </a>
-    <button class="btn btn-outline-secondary btn-sm" id="exportExcelBtn" onclick="exportTicketsExcel()">
-      <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel
-    </button>
+    {% if is_manager %}
+      <button class="btn btn-outline-secondary btn-sm" id="exportExcelBtn" onclick="exportTicketsExcel()">
+        <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel
+      </button>
+    {% endif %}
     <button class="btn btn-outline-secondary btn-sm" onclick="loadDashboardStats()">
       <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
     </button>
@@ -30,32 +54,32 @@
 </div>
 
 <div class="stats mb-3">
-  <div class="td-card">
+  <div class="td-card kpi-card kpi-primary">
     <div class="stat-label">Tổng số Ticket</div>
     <div class="stat-value text-primary" id="totalTickets">--</div>
     <div class="stat-sub">Toàn bộ phiếu trong hệ thống</div>
   </div>
-  <div class="td-card">
+  <div class="td-card kpi-card kpi-neutral">
     <div class="stat-label">Chưa xử lý</div>
     <div class="stat-value text-warning" id="unprocessedTickets">--</div>
     <div class="stat-sub">Mới tiếp nhận, đang xử lý, chờ phản hồi</div>
   </div>
-  <div class="td-card">
+  <div class="td-card kpi-card kpi-neutral">
     <div class="stat-label">Đã xử lý</div>
     <div class="stat-value text-success" id="processedTickets">--</div>
     <div class="stat-sub">Đã giải quyết hoặc đã đóng</div>
   </div>
-  <div class="td-card">
+  <div class="td-card kpi-card kpi-danger">
     <div class="stat-label">Đang quá hạn SLA</div>
     <div class="stat-value text-danger" id="slaOverdueCount">--</div>
     <div class="stat-sub" id="slaTotalText">Trên tổng số -- phiếu có SLA</div>
   </div>
-  <div class="td-card">
+  <div class="td-card kpi-card kpi-success">
     <div class="stat-label">Tỷ lệ đúng hạn SLA</div>
     <div class="stat-value text-success" id="slaOnTimeRate">--%</div>
     <div class="stat-sub" id="slaAvgText">SLA trung bình: -- giờ</div>
   </div>
-  <div class="td-card">
+  <div class="td-card kpi-card kpi-neutral">
     <div class="stat-label">Chưa phân công</div>
     <div class="stat-value" style="color:#7c3aed;" id="unassignedTickets">--</div>
     <div class="stat-sub">Phiếu đang chờ gán nhân viên xử lý</div>
@@ -63,7 +87,7 @@
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-lg-6">
+  <div class="col-lg-4 col-md-6">
     <div class="td-card h-100">
       <h2 class="card-section-title">Phân bố theo trạng thái</h2>
       <div id="statusBreakdown" class="d-flex flex-column gap-2">
@@ -71,7 +95,7 @@
       </div>
     </div>
   </div>
-  <div class="col-lg-6">
+  <div class="col-lg-4 col-md-6">
     <div class="td-card h-100">
       <h2 class="card-section-title">Phân bố theo nhân viên phụ trách</h2>
       <div id="assigneeBreakdown" class="d-flex flex-column gap-2">
@@ -79,10 +103,18 @@
       </div>
     </div>
   </div>
+  <div class="col-lg-4 col-md-12">
+    <div class="td-card h-100">
+      <h2 class="card-section-title">Phân bố theo phòng ban</h2>
+      <div id="departmentBreakdown" class="d-flex flex-column gap-2">
+        <div class="text-muted small">Đang tải số liệu...</div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="row g-3">
-  <div class="col-lg-7">
+  <div class="{% if is_manager %}col-lg-7{% else %}col-12{% endif %}">
     <div class="td-card h-100">
       <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
         <h2 class="mb-0" style="font-size:14px; font-weight:600;">Ticket mới nhất</h2>
@@ -96,6 +128,7 @@
               <th class="col-optional">ID</th>
               <th>Tiêu đề</th>
               <th>Trạng thái</th>
+              <th class="col-optional">Người tạo</th>
               <th class="col-optional">Phụ trách</th>
             </tr>
           </thead>
@@ -113,6 +146,13 @@
                 </td>
                 <td><span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span></td>
                 <td class="col-optional">
+                  {% if ticket.created_by %}
+                    {{ ticket.created_by.get_full_name|default:ticket.created_by.username }}
+                  {% else %}
+                    <span class="text-muted">Ẩn danh</span>
+                  {% endif %}
+                </td>
+                <td class="col-optional">
                   {% if ticket.assignee %}
                     {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
                   {% else %}
@@ -121,7 +161,7 @@
                 </td>
               </tr>
             {% empty %}
-              <tr><td colspan="4" class="text-center text-muted py-3">Chưa có Ticket nào.</td></tr>
+              <tr><td colspan="5" class="text-center text-muted py-3">Chưa có Ticket nào.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -129,58 +169,60 @@
     </div>
   </div>
 
-  <div class="col-lg-5">
-    <div class="td-card h-100">
-      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
-        <h2 class="mb-0" style="font-size:14px; font-weight:600;">
-          <i class="bi bi-file-earmark-spreadsheet text-success me-1"></i>Lịch sử xuất báo cáo Excel gần đây
-        </h2>
-        <span class="text-muted small">{{ recent_exports|length }} bản</span>
-      </div>
-      {% if recent_exports %}
-        <div class="table-responsive">
-          <table class="table table-hover align-middle">
-            <thead>
-              <tr>
-                <th>Mã</th>
-                <th>Trạng thái</th>
-                <th class="col-optional">Thời gian</th>
-                <th>Tải</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for job in recent_exports %}
-                <tr>
-                  <td class="text-muted" title="{{ job.pk }}">#{{ job.pk|stringformat:"s"|slice:"-4:"|upper }}</td>
-                  <td>
-                    {% if job.status == 'COMPLETED' %}
-                      <span class="badge bg-success-subtle text-success">Hoàn tất</span>
-                    {% elif job.status == 'FAILED' %}
-                      <span class="badge bg-danger-subtle text-danger">Thất bại</span>
-                    {% else %}
-                      <span class="badge bg-warning-subtle text-warning">{{ job.get_status_display }}</span>
-                    {% endif %}
-                  </td>
-                  <td class="col-optional text-muted">{{ job.created_at|date:"d/m H:i" }}</td>
-                  <td>
-                    {% if job.status == 'COMPLETED' and job.file %}
-                      <a href="/api/v1/exports/{{ job.pk }}/download/" class="btn btn-outline-success btn-sm">
-                        <i class="bi bi-download"></i>
-                      </a>
-                    {% else %}
-                      <span class="text-muted small">-</span>
-                    {% endif %}
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+  {% if is_manager %}
+    <div class="col-lg-5">
+      <div class="td-card h-100">
+        <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+          <h2 class="mb-0" style="font-size:14px; font-weight:600;">
+            <i class="bi bi-file-earmark-spreadsheet text-success me-1"></i>Lịch sử xuất báo cáo Excel gần đây
+          </h2>
+          <span class="text-muted small">{{ recent_exports|length }} bản</span>
         </div>
-      {% else %}
-        <p class="text-muted small mb-0">Chưa có lịch sử xuất Excel nào. Bấm "Xuất Excel" để tạo báo cáo.</p>
-      {% endif %}
+        {% if recent_exports %}
+          <div class="table-responsive">
+            <table class="table table-hover align-middle">
+              <thead>
+                <tr>
+                  <th>Mã</th>
+                  <th>Trạng thái</th>
+                  <th class="col-optional">Thời gian</th>
+                  <th>Tải</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for job in recent_exports %}
+                  <tr>
+                    <td class="text-muted" title="{{ job.pk }}">#{{ job.pk|stringformat:"s"|slice:"-4:"|upper }}</td>
+                    <td>
+                      {% if job.status == 'COMPLETED' %}
+                        <span class="badge bg-success-subtle text-success">Hoàn tất</span>
+                      {% elif job.status == 'FAILED' %}
+                        <span class="badge bg-danger-subtle text-danger">Thất bại</span>
+                      {% else %}
+                        <span class="badge bg-warning-subtle text-warning">{{ job.get_status_display }}</span>
+                      {% endif %}
+                    </td>
+                    <td class="col-optional text-muted">{{ job.created_at|date:"d/m H:i" }}</td>
+                    <td>
+                      {% if job.status == 'COMPLETED' and job.file %}
+                        <a href="/api/v1/exports/{{ job.pk }}/download/" class="btn btn-outline-success btn-sm">
+                          <i class="bi bi-download"></i>
+                        </a>
+                      {% else %}
+                        <span class="text-muted small">-</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="text-muted small mb-0">Chưa có lịch sử xuất Excel nào. Bấm "Xuất Excel" để tạo báo cáo.</p>
+        {% endif %}
+      </div>
     </div>
-  </div>
+  {% endif %}
 </div>
 {% endblock %}
 
@@ -269,6 +311,34 @@ function renderAssigneeBreakdown(assignees, total) {
   }).join("");
 }
 
+function renderDepartmentBreakdown(departments, total) {
+  const container = document.getElementById("departmentBreakdown");
+  if (!container) return;
+  if (!departments.length || total === 0) {
+    container.innerHTML = '<div class="text-muted small">Chưa có dữ liệu phòng ban.</div>';
+    return;
+  }
+  container.innerHTML = departments.map(item => {
+    const count = Number(item.total || 0);
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    const name = item.department || "Chưa cập nhật";
+    const isEmpty = name === "Chưa cập nhật";
+    const param = isEmpty ? "__empty__" : encodeURIComponent(name);
+    const color = isEmpty ? "#94a3b8" : "#0f766e";
+    return `
+      <div>
+        <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:12.5px;">
+          <a href="/tickets/?department=${param}" class="text-truncate me-2 text-decoration-none text-dark fw-medium" title="Xem Ticket của ${escapeHtml(name)}">${escapeHtml(name)}</a>
+          <span class="text-muted text-nowrap"><strong class="text-dark">${count}</strong> phiếu (${pct}%)</span>
+        </div>
+        <div class="td-bar-track">
+          <div class="td-bar-fill" style="width:${pct}%; background:${color};"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
 async function loadDashboardStats() {
   try {
     const resp = await fetch("/api/v1/dashboard/statistics/", { credentials: "same-origin" });
@@ -279,6 +349,7 @@ async function loadDashboardStats() {
     const overview = data.overview;
     const statuses = data.by_status || [];
     const assignees = data.by_assignee || [];
+    const departments = data.by_department || [];
 
     const total = Number(overview.total_tickets || 0);
     const processed = statuses
@@ -309,6 +380,7 @@ async function loadDashboardStats() {
 
     renderStatusBreakdown(statuses, total);
     renderAssigneeBreakdown(assignees, total);
+    renderDepartmentBreakdown(departments, total);
   } catch (err) {
     console.error("Lỗi tải thống kê:", err);
   }

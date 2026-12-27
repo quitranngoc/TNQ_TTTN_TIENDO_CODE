@@ -57,6 +57,12 @@
             </div>
           {% endif %}
 
+          <div class="col-12 mt-1">
+            <div class="text-muted" style="font-size:12px;">
+              <i class="bi bi-clock me-1"></i>Cam kết SLA mặc định theo độ ưu tiên: <strong>Khẩn cấp 4h</strong> · <strong>Cao 8h</strong> · <strong>Trung bình 24h</strong> · <strong>Thấp 48h</strong>{% if form.sla_hours %} (Quản lý có thể để trống để áp dụng mặc định hoặc nhập giờ tùy chỉnh){% endif %}.
+            </div>
+          </div>
+
           <div class="col-12">
             <label for="{{ form.description.id_for_label }}" class="form-label">{{ form.description.label }}</label>
             {{ form.description }}

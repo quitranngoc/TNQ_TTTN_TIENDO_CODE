@@ -37,15 +37,20 @@ def test_assign_ticket_sends_email_notification_on_commit(
     django_capture_on_commit_callbacks,
 ):
     creator = UserFactory(email="creator@ticketdesk.local")
-    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
     ticket = TicketFactory(status=Ticket.STATUS_OPEN, created_by=creator)
 
     with django_capture_on_commit_callbacks(execute=True):
-        assign_ticket(ticket.pk, support)
+        assign_ticket(ticket.pk, support, actor=admin_user)
 
-    assert len(mail.outbox) == 1
-    assert f"#{ticket.short_code}" in mail.outbox[0].subject
-    assert mail.outbox[0].to == ["creator@ticketdesk.local"]
+    recipients = {m.to[0]: m for m in mail.outbox}
+    assert len(mail.outbox) == 2
+    assert set(recipients.keys()) == {"creator@ticketdesk.local", "support@ticketdesk.local"}
+    assert f"#{ticket.short_code}" in recipients["creator@ticketdesk.local"].subject
+    assert str(ticket.pk) in recipients["creator@ticketdesk.local"].body
+    assert "phân công xử lý" in recipients["support@ticketdesk.local"].subject
+    assert str(ticket.pk) in recipients["support@ticketdesk.local"].body
 
 
 def test_patch_ticket_status_triggers_email_notification(api, django_capture_on_commit_callbacks):
@@ -99,16 +104,25 @@ def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
 
 
 def test_background_excel_export_api_generates_valid_xlsx(api, django_capture_on_commit_callbacks):
-    user = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
     TicketFactory(title="Sự cố máy chủ kế toán")
-    api.force_authenticate(user)
 
+    api.force_authenticate(support)
+    assert api.post("/api/v1/exports/tickets/").status_code == status.HTTP_403_FORBIDDEN
+
+    api.force_authenticate(admin_user)
     with django_capture_on_commit_callbacks(execute=True):
         create_resp = api.post("/api/v1/exports/tickets/")
 
     assert create_resp.status_code == status.HTTP_202_ACCEPTED
     job_id = create_resp.data["job"]["id"]
 
+    api.force_authenticate(support)
+    assert api.get(f"/api/v1/exports/{job_id}/").status_code == status.HTTP_403_FORBIDDEN
+    assert api.get(f"/api/v1/exports/{job_id}/download/").status_code == status.HTTP_403_FORBIDDEN
+
+    api.force_authenticate(admin_user)
     detail_resp = api.get(f"/api/v1/exports/{job_id}/")
     assert detail_resp.status_code == status.HTTP_200_OK
     assert detail_resp.data["job"]["status"] == ExportJob.STATUS_COMPLETED
@@ -125,9 +139,9 @@ def test_background_excel_export_api_generates_valid_xlsx(api, django_capture_on
 
 
 def test_export_download_returns_409_while_job_is_pending(api):
-    user = UserFactory(role=CatalogUser.ROLE_SUPPORT)
-    pending_job = ExportJob.objects.create(created_by=user, status=ExportJob.STATUS_PENDING)
-    api.force_authenticate(user)
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN)
+    pending_job = ExportJob.objects.create(created_by=admin_user, status=ExportJob.STATUS_PENDING)
+    api.force_authenticate(admin_user)
 
     resp = api.get(f"/api/v1/exports/{pending_job.pk}/download/")
 
@@ -295,3 +309,232 @@ def test_api_attachment_upload_notifies_creator(api, django_capture_on_commit_ca
     assert resp.status_code == status.HTTP_201_CREATED
     assert len(mail.outbox) == 1
     assert mail.outbox[0].to == ["creator@ticketdesk.local"]
+
+
+def test_reassign_ticket_notifies_creator_new_assignee_and_old_assignee(
+    django_capture_on_commit_callbacks,
+):
+    creator = UserFactory(email="creator@ticketdesk.local")
+    support_a = UserFactory(
+        role=CatalogUser.ROLE_SUPPORT,
+        last_name="Nguyễn",
+        first_name="An",
+        email="support_a@ticketdesk.local",
+    )
+    support_b = UserFactory(
+        role=CatalogUser.ROLE_SUPPORT,
+        last_name="Trần",
+        first_name="Bình",
+        email="support_b@ticketdesk.local",
+    )
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
+    ticket = TicketFactory(
+        status=Ticket.STATUS_IN_PROGRESS,
+        created_by=creator,
+        assignee=support_a,
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assign_ticket(ticket.pk, support_b, actor=admin_user)
+
+    recipients = {m.to[0]: m for m in mail.outbox}
+    assert len(mail.outbox) == 3
+    assert set(recipients.keys()) == {
+        "creator@ticketdesk.local",
+        "support_a@ticketdesk.local",
+        "support_b@ticketdesk.local",
+    }
+    assert "Nguyễn An" in recipients["creator@ticketdesk.local"].body
+    assert "Trần Bình" in recipients["creator@ticketdesk.local"].body
+    assert "phân công xử lý" in recipients["support_b@ticketdesk.local"].subject
+    assert "chuyển giao" in recipients["support_a@ticketdesk.local"].subject
+
+
+def test_unassign_ticket_notifies_creator_and_previous_assignee(
+    django_capture_on_commit_callbacks,
+):
+    creator = UserFactory(email="creator@ticketdesk.local")
+    support_a = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support_a@ticketdesk.local")
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
+    ticket = TicketFactory(
+        status=Ticket.STATUS_IN_PROGRESS,
+        created_by=creator,
+        assignee=support_a,
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assign_ticket(ticket.pk, None, actor=admin_user)
+
+    recipients = {m.to[0]: m for m in mail.outbox}
+    assert len(mail.outbox) == 2
+    assert set(recipients.keys()) == {"creator@ticketdesk.local", "support_a@ticketdesk.local"}
+    assert "phân công lại" in recipients["creator@ticketdesk.local"].subject
+    assert "hủy phân công" in recipients["support_a@ticketdesk.local"].subject
+
+
+def test_reopen_closed_ticket_notifies_creator_and_assignee_without_self_spam(
+    client, django_capture_on_commit_callbacks
+):
+    creator = UserFactory(email="creator@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
+    ticket = TicketFactory(
+        status=Ticket.STATUS_CLOSED,
+        created_by=creator,
+        assignee=support,
+    )
+    client.force_login(admin_user)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            f"/tickets/{ticket.pk}/workflow/",
+            {"status": Ticket.STATUS_IN_PROGRESS, "assignee": str(support.pk)},
+            HTTP_HX_REQUEST="true",
+        )
+
+    assert resp.status_code == 200
+    recipients = {m.to[0]: m for m in mail.outbox}
+    assert len(mail.outbox) == 2
+    assert set(recipients.keys()) == {"creator@ticketdesk.local", "support@ticketdesk.local"}
+    assert "mở lại" in recipients["support@ticketdesk.local"].subject
+
+
+def test_combined_web_workflow_status_and_assignee_update_sends_single_email_to_creator(
+    client, django_capture_on_commit_callbacks
+):
+    creator = UserFactory(email="creator@ticketdesk.local")
+    support_a = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support_a@ticketdesk.local")
+    support_b = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support_b@ticketdesk.local")
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
+    ticket = TicketFactory(
+        status=Ticket.STATUS_IN_PROGRESS,
+        created_by=creator,
+        assignee=support_a,
+    )
+    client.force_login(admin_user)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            f"/tickets/{ticket.pk}/workflow/",
+            {"status": Ticket.STATUS_PENDING, "assignee": str(support_b.pk)},
+            HTTP_HX_REQUEST="true",
+        )
+
+    assert resp.status_code == 200
+    creator_emails = [m for m in mail.outbox if m.to == ["creator@ticketdesk.local"]]
+    assert len(creator_emails) == 1
+    assert "Chờ phản hồi" in creator_emails[0].subject
+    assert len(mail.outbox) == 3
+
+
+def test_self_assignment_does_not_spam_actor(django_capture_on_commit_callbacks):
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
+    ticket = TicketFactory(status=Ticket.STATUS_OPEN, created_by=admin_user, assignee=None)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assign_ticket(ticket.pk, admin_user, actor=admin_user)
+
+    assert len(mail.outbox) == 0
+
+
+def test_dispatch_email_task_runs_in_background_thread_when_enabled(
+    settings, django_capture_on_commit_callbacks
+):
+    import threading
+
+    from catalog.services import _dispatch_email_task
+
+    settings.EMAIL_ASYNC_THREAD = True
+    done = threading.Event()
+    called_args = []
+
+    def fake_task(val):
+        called_args.append(val)
+        done.set()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _dispatch_email_task(fake_task, "ok-async")
+
+    assert done.wait(timeout=3) is True
+    assert called_args == ["ok-async"]
+
+
+def test_create_ticket_notifies_active_admins_without_self_spam(
+    client, django_capture_on_commit_callbacks
+):
+    employee = UserFactory(
+        role=CatalogUser.ROLE_EMPLOYEE,
+        last_name="Trần",
+        first_name="Quí",
+        email="emp@ticketdesk.local",
+    )
+    active_admin = UserFactory(
+        role=CatalogUser.ROLE_ADMIN,
+        email="admin_active@ticketdesk.local",
+        is_active=True,
+    )
+    UserFactory(
+        role=CatalogUser.ROLE_ADMIN,
+        email="admin_locked@ticketdesk.local",
+        is_active=False,
+    )
+
+    client.force_login(employee)
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            "/tickets/new/",
+            {
+                "title": "Hỏng máy chiếu phòng họp lớn",
+                "department": "Phòng Hành chính",
+                "priority": "HIGH",
+            },
+        )
+
+    assert resp.status_code == 302
+    created = Ticket.objects.get(title="Hỏng máy chiếu phòng họp lớn")
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["admin_active@ticketdesk.local"]
+    assert f"#{created.short_code}" in mail.outbox[0].subject
+    assert str(created.pk) in mail.outbox[0].body
+    assert "8 giờ" in mail.outbox[0].body
+
+    mail.outbox.clear()
+    client.force_login(active_admin)
+    with django_capture_on_commit_callbacks(execute=True):
+        self_resp = client.post(
+            "/tickets/new/",
+            {
+                "title": "Admin tự tạo phiếu bảo trì",
+                "priority": "LOW",
+            },
+        )
+    assert self_resp.status_code == 302
+    assert len(mail.outbox) == 0
+
+
+def test_admin_closing_ticket_notifies_both_creator_and_assigned_support(
+    client, django_capture_on_commit_callbacks
+):
+    creator = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="creator@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="support@ticketdesk.local")
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin@ticketdesk.local")
+    ticket = TicketFactory(
+        status=Ticket.STATUS_RESOLVED,
+        created_by=creator,
+        assignee=support,
+    )
+    client.force_login(admin_user)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.post(
+            f"/tickets/{ticket.pk}/workflow/",
+            {"status": Ticket.STATUS_CLOSED, "assignee": str(support.pk)},
+            HTTP_HX_REQUEST="true",
+        )
+
+    assert resp.status_code == 200
+    recipients = {m.to[0]: m for m in mail.outbox}
+    assert len(mail.outbox) == 2
+    assert set(recipients.keys()) == {"creator@ticketdesk.local", "support@ticketdesk.local"}
+    assert "đã được Quản lý đóng" in recipients["support@ticketdesk.local"].subject
+    assert str(ticket.pk) in recipients["support@ticketdesk.local"].body

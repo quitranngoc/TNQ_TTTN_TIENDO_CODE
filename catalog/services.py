@@ -1,8 +1,11 @@
+import logging
 import secrets
+import threading
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import close_old_connections, transaction
 from django.db.models import Avg, Count, Q
 from django.utils import timezone
 
@@ -10,13 +13,37 @@ from .models import ExportJob, Ticket, TicketHistory, User, get_user_role
 from .tasks import (
     export_tickets_excel,
     notify_account_created,
+    notify_assignment_changed,
     notify_attachment_added,
     notify_comment_added,
+    notify_password_reset,
     notify_status_changed,
+    notify_ticket_created,
 )
 
 STATS_KEY = "dashboard:stats"
 STATS_CACHE_TIMEOUT = 300
+logger = logging.getLogger(__name__)
+
+
+def _dispatch_email_task(task, *args) -> None:
+    if getattr(settings, "EMAIL_ASYNC_THREAD", False):
+
+        def _run_in_background() -> None:
+            close_old_connections()
+            try:
+                task(*args)
+            except Exception:
+                logger.exception("Lỗi gửi email nền cho tác vụ %s", getattr(task, "name", task))
+            finally:
+                close_old_connections()
+
+        transaction.on_commit(
+            lambda: threading.Thread(target=_run_in_background, daemon=True).start()
+        )
+        return
+
+    transaction.on_commit(lambda: task.delay(*args))
 
 
 class TicketClosedError(ValueError):
@@ -32,10 +59,39 @@ def invalidate_ticket_statistics() -> None:
     cache.delete(STATS_KEY)
 
 
-def schedule_status_notification(ticket_id) -> None:
+def schedule_ticket_created_notification(ticket_id, actor_id=None) -> None:
+    """Đẩy task gửi email báo Quản lý khi có Ticket mới sau khi transaction DB commit."""
+    ticket_id_str = str(ticket_id)
+    actor_id_str = str(actor_id) if actor_id else None
+    _dispatch_email_task(notify_ticket_created, ticket_id_str, actor_id_str)
+
+
+def schedule_status_notification(ticket_id, actor_id=None, reopened: bool = False) -> None:
     """Đẩy task gửi email sau khi transaction DB đã commit thành công."""
     ticket_id_str = str(ticket_id)
-    transaction.on_commit(lambda: notify_status_changed.delay(ticket_id_str))
+    actor_id_str = str(actor_id) if actor_id else None
+    _dispatch_email_task(notify_status_changed, ticket_id_str, actor_id_str, reopened)
+
+
+def schedule_assignment_notification(
+    ticket_id,
+    previous_assignee_id=None,
+    actor_id=None,
+    status_changed: bool = False,
+    reopened: bool = False,
+) -> None:
+    """Đẩy task gửi email phân công / chuyển giao Ticket sau khi transaction DB commit."""
+    ticket_id_str = str(ticket_id)
+    previous_assignee_id_str = str(previous_assignee_id) if previous_assignee_id else None
+    actor_id_str = str(actor_id) if actor_id else None
+    _dispatch_email_task(
+        notify_assignment_changed,
+        ticket_id_str,
+        previous_assignee_id_str,
+        actor_id_str,
+        status_changed,
+        reopened,
+    )
 
 
 def schedule_comment_notification(ticket_id, comment_id, attachment_id=None) -> None:
@@ -43,9 +99,7 @@ def schedule_comment_notification(ticket_id, comment_id, attachment_id=None) -> 
     ticket_id_str = str(ticket_id)
     comment_id_str = str(comment_id)
     attachment_id_str = str(attachment_id) if attachment_id else None
-    transaction.on_commit(
-        lambda: notify_comment_added.delay(ticket_id_str, comment_id_str, attachment_id_str)
-    )
+    _dispatch_email_task(notify_comment_added, ticket_id_str, comment_id_str, attachment_id_str)
 
 
 def generate_random_password(length: int = 10) -> str:
@@ -76,16 +130,29 @@ def schedule_account_created_notification(
     """Đẩy task gửi email thông tin tài khoản mới sau khi transaction DB commit."""
     if not email:
         return
-    transaction.on_commit(
-        lambda: notify_account_created.delay(username, email, full_name, raw_password, role_display)
+    _dispatch_email_task(
+        notify_account_created, username, email, full_name, raw_password, role_display
     )
+
+
+def schedule_password_reset_notification(
+    *,
+    username: str,
+    email: str,
+    full_name: str,
+    raw_password: str,
+) -> None:
+    """Đẩy task gửi email thông báo cấp lại mật khẩu sau khi transaction DB commit."""
+    if not email:
+        return
+    _dispatch_email_task(notify_password_reset, username, email, full_name, raw_password)
 
 
 def schedule_attachment_notification(ticket_id, attachment_id) -> None:
     """Đẩy task gửi email thông báo tệp đính kèm mới sau khi commit."""
     ticket_id_str = str(ticket_id)
     attachment_id_str = str(attachment_id)
-    transaction.on_commit(lambda: notify_attachment_added.delay(ticket_id_str, attachment_id_str))
+    _dispatch_email_task(notify_attachment_added, ticket_id_str, attachment_id_str)
 
 
 def _format_user_display(user) -> str:
@@ -125,7 +192,9 @@ def create_ticket(
     category=None,
     created_by=None,
 ):
-    if sla_hours is not None and int(sla_hours) < 1:
+    if sla_hours is None:
+        sla_hours = Ticket.get_default_sla_hours(priority)
+    elif int(sla_hours) < 1:
         raise ValueError("Thời gian SLA phải tối thiểu 1 giờ.")
 
     ticket = Ticket.objects.create(
@@ -147,17 +216,21 @@ def create_ticket(
         note=ticket.title,
     )
     transaction.on_commit(invalidate_ticket_statistics)
+    actor_id = (
+        created_by.pk if (created_by and getattr(created_by, "is_authenticated", False)) else None
+    )
+    schedule_ticket_created_notification(ticket.pk, actor_id=actor_id)
     return ticket
 
 
 @transaction.atomic
-def assign_ticket(ticket_id, assignee, actor=None):
+def assign_ticket(ticket_id, assignee, actor=None, *, notify: bool = True):
     """
     Phân công Nhân viên hỗ trợ / Quản lý xử lý Ticket.
     - Không cho phép phân công nếu Ticket đã ở trạng thái CLOSED.
     - Người được phân công (nếu khác None) phải có vai trò support hoặc admin.
-    - Nếu Ticket đang OPEN và có người xử lý mới -> tự động chuyển sang IN_PROGRESS
-      và gửi email thông báo chạy nền qua Celery trong transaction.on_commit.
+    - Nếu Ticket đang OPEN và có người xử lý mới -> tự động chuyển sang IN_PROGRESS.
+    - Khi notify=True, gửi 1 thông báo tổng hợp cho các bên liên quan sau khi DB commit.
     """
     ticket = Ticket.objects.select_for_update().get(pk=ticket_id)
 
@@ -173,6 +246,7 @@ def assign_ticket(ticket_id, assignee, actor=None):
 
     previous_status = ticket.status
     previous_status_display = ticket.get_status_display()
+    previous_assignee_id = ticket.assignee_id
     previous_assignee_name = _format_user_display(ticket.assignee)
     ticket.assignee = assignee
     if assignee is not None and ticket.status == Ticket.STATUS_OPEN:
@@ -186,7 +260,9 @@ def assign_ticket(ticket_id, assignee, actor=None):
         old_value=previous_assignee_name,
         new_value=_format_user_display(assignee),
     )
-    if ticket.status != previous_status:
+    status_changed = ticket.status != previous_status
+    assignee_changed = ticket.assignee_id != previous_assignee_id
+    if status_changed:
         record_ticket_history(
             ticket,
             actor=actor,
@@ -196,8 +272,14 @@ def assign_ticket(ticket_id, assignee, actor=None):
         )
     transaction.on_commit(invalidate_ticket_statistics)
 
-    if ticket.status != previous_status:
-        schedule_status_notification(ticket.pk)
+    if notify and (assignee_changed or status_changed):
+        actor_id = actor.pk if (actor and getattr(actor, "is_authenticated", False)) else None
+        schedule_assignment_notification(
+            ticket.pk,
+            previous_assignee_id=previous_assignee_id,
+            actor_id=actor_id,
+            status_changed=status_changed,
+        )
 
     return ticket
 
@@ -243,6 +325,15 @@ def compute_ticket_statistics() -> dict:
             }
         )
 
+    dept_counts: dict[str, int] = {}
+    for dept in Ticket.objects.values_list("department", flat=True):
+        label = (dept or "").strip() or "Chưa cập nhật"
+        dept_counts[label] = dept_counts.get(label, 0) + 1
+    by_department = [
+        {"department": name, "total": count}
+        for name, count in sorted(dept_counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+
     sla_tickets = Ticket.objects.filter(sla_hours__isnull=False)
     total_with_sla = sla_tickets.count()
     avg_sla_hours = round(float(sla_tickets.aggregate(avg=Avg("sla_hours"))["avg"] or 0), 1)
@@ -260,6 +351,7 @@ def compute_ticket_statistics() -> dict:
         "overview": overview,
         "by_status": list(status_statistics),
         "by_assignee": by_assignee,
+        "by_department": by_department,
         "sla": {
             "total_with_sla": total_with_sla,
             "overdue_count": overdue_count,

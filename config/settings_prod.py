@@ -6,6 +6,7 @@ import sentry_sdk
 from .settings import *  # noqa: F401, F403
 
 DEBUG = False
+CELERY_TASK_EAGER_PROPAGATES = False
 
 _prod_email_backend = os.environ.get(
     "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
@@ -22,6 +23,7 @@ MAILERS = {
                     "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
                     "use_tls": os.environ.get("EMAIL_USE_TLS", "True").lower()
                     in ("true", "1", "yes"),
+                    "timeout": int(os.environ.get("EMAIL_TIMEOUT", "10")),
                 }
             }
             if _prod_email_backend.endswith("smtp.EmailBackend")

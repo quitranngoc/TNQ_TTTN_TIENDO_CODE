@@ -75,6 +75,8 @@ class AdminUserCreateForm(forms.Form):
 
     def clean_username(self):
         username = self.cleaned_data["username"].strip()
+        if any(ch.isspace() for ch in username):
+            raise forms.ValidationError("Tên đăng nhập không được chứa khoảng trắng.")
         if User.objects.filter(username=username).exists():
             raise forms.ValidationError("Tên đăng nhập đã tồn tại.")
         return username
@@ -90,6 +92,66 @@ class AdminUserCreateForm(forms.Form):
             role=self.cleaned_data["role"],
         )
         return user, raw_password
+
+
+class AdminUserEditForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ["username", "last_name", "first_name", "email", "role", "is_active"]
+        labels = {
+            "username": "Tên đăng nhập",
+            "last_name": "Họ và tên đệm",
+            "first_name": "Tên",
+            "email": "Email",
+            "role": "Vai trò",
+            "is_active": "Đang hoạt động",
+        }
+        widgets = {
+            "username": forms.TextInput(attrs={"class": "form-control"}),
+            "last_name": forms.TextInput(attrs={"class": "form-control"}),
+            "first_name": forms.TextInput(attrs={"class": "form-control"}),
+            "email": forms.EmailInput(attrs={"class": "form-control"}),
+            "role": forms.Select(attrs={"class": "form-select"}),
+            "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+    def __init__(self, *args, is_self=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.is_self = is_self
+        if is_self:
+            self.fields["role"].disabled = True
+            self.fields["is_active"].disabled = True
+
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if not username:
+            raise forms.ValidationError("Tên đăng nhập không được để trống.")
+        if any(ch.isspace() for ch in username):
+            raise forms.ValidationError("Tên đăng nhập không được chứa khoảng trắng.")
+        if User.objects.filter(username=username).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Tên đăng nhập đã được sử dụng bởi tài khoản khác.")
+        return username
+
+
+class AdminResetPasswordForm(forms.Form):
+    new_password = forms.CharField(
+        required=False,
+        min_length=6,
+        label="Mật khẩu mới (để trống để tự sinh ngẫu nhiên)",
+        widget=forms.PasswordInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Nhập mật khẩu mới hoặc bấm Ngẫu nhiên",
+                "autocomplete": "new-password",
+            }
+        ),
+    )
+    send_email = forms.BooleanField(
+        required=False,
+        initial=True,
+        label="Gửi email thông báo mật khẩu mới cho người dùng",
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
 
 
 class TicketCreateForm(forms.Form):
@@ -123,7 +185,9 @@ class TicketCreateForm(forms.Form):
         min_value=1,
         required=False,
         label="Thời gian xử lý SLA (giờ)",
-        widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": "VD: 4"}),
+        widget=forms.NumberInput(
+            attrs={"class": "form-control", "placeholder": "Tự động theo ưu tiên"}
+        ),
     )
     description = forms.CharField(
         required=False,
@@ -139,9 +203,9 @@ class TicketCreateForm(forms.Form):
         widget=forms.ClearableFileInput(attrs={"class": "form-control"}),
     )
 
-    def __init__(self, *args, is_staff_or_manager=False, **kwargs):
+    def __init__(self, *args, can_edit_sla=False, **kwargs):
         super().__init__(*args, **kwargs)
-        if not is_staff_or_manager:
+        if not can_edit_sla:
             self.fields.pop("sla_hours", None)
 
     def clean_attachment(self):
@@ -225,11 +289,11 @@ class TicketEditForm(forms.ModelForm):
             "description": forms.Textarea(attrs={"class": "form-control", "rows": 4}),
         }
 
-    def __init__(self, *args, is_staff_or_manager=False, **kwargs):
+    def __init__(self, *args, can_edit_sla=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["category"].queryset = Category.objects.filter(is_active=True)
         self.fields["category"].empty_label = "-- Chọn danh mục --"
-        if not is_staff_or_manager:
+        if not can_edit_sla:
             self.fields.pop("sla_hours", None)
 
     def clean_sla_hours(self):
@@ -262,15 +326,15 @@ class CategoryForm(forms.ModelForm):
 class ProfileUpdateForm(forms.ModelForm):
     class Meta:
         model = User
-        fields = ["first_name", "last_name", "email"]
+        fields = ["last_name", "first_name", "email"]
         labels = {
-            "first_name": "Họ và tên đệm",
-            "last_name": "Tên",
+            "last_name": "Họ và tên đệm",
+            "first_name": "Tên",
             "email": "Email",
         }
         widgets = {
-            "first_name": forms.TextInput(attrs={"class": "form-control"}),
             "last_name": forms.TextInput(attrs={"class": "form-control"}),
+            "first_name": forms.TextInput(attrs={"class": "form-control"}),
             "email": forms.EmailInput(attrs={"class": "form-control"}),
         }
 

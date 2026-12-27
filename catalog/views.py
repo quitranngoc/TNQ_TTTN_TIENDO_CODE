@@ -3,6 +3,8 @@ import uuid
 
 from django.contrib.auth import get_user_model, login, logout
 from django.db import connection
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
@@ -44,6 +46,7 @@ from .services import (
     get_ticket_statistics_with_cache_info,
     invalidate_ticket_statistics,
     record_ticket_history,
+    schedule_assignment_notification,
     schedule_attachment_notification,
     schedule_status_notification,
 )
@@ -144,6 +147,31 @@ class RegisterView(views.APIView):
         )
 
 
+class TicketSearchFilter(filters.SearchFilter):
+    """Hỗ trợ tìm kiếm Ticket theo cả tiêu đề/mô tả/phòng ban lẫn mã UUID hoặc mã rút gọn #xxxx."""
+
+    def filter_queryset(self, request, queryset, view):
+        search_terms = self.get_search_terms(request)
+        if not search_terms:
+            return queryset
+
+        queryset = queryset.annotate(ticket_id_text=Cast("ticket_id", output_field=CharField()))
+        for term in search_terms:
+            term_id = term.lstrip("#").strip()
+            term_id_compact = term_id.replace("-", "")
+            term_q = (
+                Q(title__icontains=term)
+                | Q(department__icontains=term)
+                | Q(description__icontains=term)
+            )
+            if term_id:
+                term_q |= Q(ticket_id_text__icontains=term_id) | Q(
+                    ticket_id_text__icontains=term_id_compact
+                )
+            queryset = queryset.filter(term_q)
+        return queryset
+
+
 class TicketViewSet(viewsets.ModelViewSet):
     queryset = Ticket.objects.select_related("category", "created_by", "assignee")
     serializer_class = TicketSerializer
@@ -151,7 +179,7 @@ class TicketViewSet(viewsets.ModelViewSet):
 
     filter_backends = [
         DjangoFilterBackend,
-        filters.SearchFilter,
+        TicketSearchFilter,
         filters.OrderingFilter,
     ]
 
@@ -168,8 +196,12 @@ class TicketViewSet(viewsets.ModelViewSet):
 
     filterset_fields = [
         "category",
+        "department",
         "is_active",
         "priority",
+        "status",
+        "created_by",
+        "assignee",
     ]
 
     def get_queryset(self):
@@ -189,10 +221,10 @@ class TicketViewSet(viewsets.ModelViewSet):
 
         try:
             created_by = self.request.user if self.request.user.is_authenticated else None
-            is_employee = (
-                created_by is not None and get_user_role(created_by) == CatalogUser.ROLE_EMPLOYEE
+            is_admin = (
+                created_by is not None and get_user_role(created_by) == CatalogUser.ROLE_ADMIN
             )
-            sla_hours = None if is_employee else data.get("sla_hours")
+            sla_hours = data.get("sla_hours") if is_admin else None
             ticket = create_ticket(
                 title=data["title"],
                 department=data.get("department", ""),
@@ -212,9 +244,33 @@ class TicketViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         old_status = serializer.instance.status
         old_status_display = serializer.instance.get_status_display()
+        old_assignee_id = serializer.instance.assignee_id
+        old_assignee_name = (
+            (serializer.instance.assignee.get_full_name() or serializer.instance.assignee.username)
+            if serializer.instance.assignee
+            else "Chưa phân công"
+        )
         ticket = serializer.save()
         invalidate_ticket_statistics()
-        if ticket.status != old_status:
+
+        status_changed = ticket.status != old_status
+        assignee_changed = ticket.assignee_id != old_assignee_id
+        reopened = old_status == Ticket.STATUS_CLOSED and ticket.status != Ticket.STATUS_CLOSED
+
+        if assignee_changed:
+            new_assignee_name = (
+                (ticket.assignee.get_full_name() or ticket.assignee.username)
+                if ticket.assignee
+                else "Chưa phân công"
+            )
+            record_ticket_history(
+                ticket,
+                actor=self.request.user,
+                action=TicketHistory.ACTION_ASSIGNED,
+                old_value=old_assignee_name,
+                new_value=new_assignee_name,
+            )
+        if status_changed:
             record_ticket_history(
                 ticket,
                 actor=self.request.user,
@@ -222,13 +278,27 @@ class TicketViewSet(viewsets.ModelViewSet):
                 old_value=old_status_display,
                 new_value=ticket.get_status_display(),
             )
-            schedule_status_notification(ticket.pk)
-        else:
+        if not assignee_changed and not status_changed:
             record_ticket_history(
                 ticket,
                 actor=self.request.user,
                 action=TicketHistory.ACTION_UPDATED,
                 note=ticket.title,
+            )
+
+        if assignee_changed:
+            schedule_assignment_notification(
+                ticket.pk,
+                previous_assignee_id=old_assignee_id,
+                actor_id=self.request.user.pk,
+                status_changed=status_changed,
+                reopened=reopened,
+            )
+        elif status_changed:
+            schedule_status_notification(
+                ticket.pk,
+                actor_id=self.request.user.pk,
+                reopened=reopened,
             )
 
     def perform_destroy(self, instance):
@@ -291,9 +361,16 @@ class TicketViewSet(viewsets.ModelViewSet):
             Ticket.objects.select_related("category", "created_by", "assignee"), pk=pk
         )
         role = get_user_role(request.user)
-        if role == CatalogUser.ROLE_EMPLOYEE and ticket.created_by_id != request.user.pk:
+        can_access_sensitive = (
+            role == CatalogUser.ROLE_ADMIN
+            or ticket.created_by_id == request.user.pk
+            or ticket.assignee_id == request.user.pk
+        )
+        if not can_access_sensitive:
             return Response(
-                {"detail": "Bạn không có quyền truy cập tệp của Ticket này."},
+                {
+                    "detail": "Chỉ Người gửi, Nhân viên hỗ trợ phụ trách hoặc Quản lý mới có quyền truy cập tệp của Ticket này."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -337,15 +414,25 @@ class TicketViewSet(viewsets.ModelViewSet):
         ticket = get_object_or_404(
             Ticket.objects.select_related("category", "created_by", "assignee"), pk=pk
         )
-        if (
-            get_user_role(request.user) == CatalogUser.ROLE_EMPLOYEE
-            and ticket.created_by_id != request.user.pk
-        ):
+        role = get_user_role(request.user)
+        if role == CatalogUser.ROLE_EMPLOYEE and ticket.created_by_id != request.user.pk:
             return Response(
                 {"detail": "Bạn không có quyền xem lịch sử Ticket này."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         qs = ticket.histories.select_related("actor").all()
+        can_access_sensitive = (
+            role == CatalogUser.ROLE_ADMIN
+            or ticket.created_by_id == request.user.pk
+            or ticket.assignee_id == request.user.pk
+        )
+        if not can_access_sensitive:
+            qs = qs.exclude(
+                action__in=[
+                    TicketHistory.ACTION_COMMENTED,
+                    TicketHistory.ACTION_ATTACHMENT_ADDED,
+                ]
+            )
         serializer = TicketHistorySerializer(qs, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -481,9 +568,9 @@ class AssigneeListView(views.APIView):
 
 
 class TicketExportCreateView(views.APIView):
-    """Khởi tạo tác vụ xuất báo cáo Excel chạy nền qua Celery."""
+    """Khởi tạo tác vụ xuất báo cáo Excel chạy nền qua Celery (chỉ Quản lý)."""
 
-    permission_classes = [IsSupportStaffOrManager]
+    permission_classes = [IsManagerUser]
 
     @extend_schema(tags=["Exports"], request=None, responses={202: ExportJobSerializer})
     def post(self, request):
@@ -499,21 +586,13 @@ class TicketExportCreateView(views.APIView):
 
 
 class TicketExportDetailView(views.APIView):
-    """Kiểm tra trạng thái tác vụ xuất báo cáo Excel."""
+    """Kiểm tra trạng thái tác vụ xuất báo cáo Excel (chỉ Quản lý)."""
 
-    permission_classes = [IsSupportStaffOrManager]
+    permission_classes = [IsManagerUser]
 
     @extend_schema(tags=["Exports"], responses={200: ExportJobSerializer})
     def get(self, request, job_id):
         job = get_object_or_404(ExportJob, pk=job_id)
-        if (
-            get_user_role(request.user) != CatalogUser.ROLE_ADMIN
-            and job.created_by_id != request.user.pk
-        ):
-            return Response(
-                {"detail": "Bạn chỉ có thể xem tác vụ xuất báo cáo của chính mình."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
         return Response(
             {
                 "success": True,
@@ -524,21 +603,13 @@ class TicketExportDetailView(views.APIView):
 
 
 class TicketExportDownloadView(views.APIView):
-    """Tải tệp báo cáo Excel khi tác vụ đã hoàn tất."""
+    """Tải tệp báo cáo Excel khi tác vụ đã hoàn tất (chỉ Quản lý)."""
 
-    permission_classes = [IsSupportStaffOrManager]
+    permission_classes = [IsManagerUser]
 
     @extend_schema(tags=["Exports"], responses={200: bytes})
     def get(self, request, job_id):
         job = get_object_or_404(ExportJob, pk=job_id)
-        if (
-            get_user_role(request.user) != CatalogUser.ROLE_ADMIN
-            and job.created_by_id != request.user.pk
-        ):
-            return Response(
-                {"detail": "Bạn chỉ có thể tải báo cáo của chính mình."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
         if job.status != ExportJob.STATUS_COMPLETED or not job.file:
             return Response(
                 {

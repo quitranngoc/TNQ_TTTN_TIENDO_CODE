@@ -15,10 +15,10 @@
     :root {
       --radius-sm: 4px;
       --radius-card: 5px;
-      --border-color: #dce3ec;
-      --grid-border: #e2e8f0;
+      --border-color: #d8e1ec;
+      --grid-border: #e0e7f1;
       --surface: #ffffff;
-      --bg: #f6f8fa;
+      --bg: #eef2f7;
       --text: #1e293b;
       --text-muted: #64748b;
       --primary: #1d4ed8;
@@ -49,10 +49,11 @@
       justify-content: space-between;
       align-items: center;
       gap: 16px;
-      background: #0f172a;
+      background: #111c32;
       color: #fff;
       padding: 9px 20px;
-      border-bottom: 1px solid #1e293b;
+      border-bottom: 1px solid #1e2d4a;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
     }
 
     .td-navbar-top {
@@ -122,10 +123,15 @@
       transition: background 0.15s ease, color 0.15s ease;
     }
 
-    .td-nav-links a:hover,
-    .td-nav-links a.active {
-      background: #1e293b;
+    .td-nav-links a:hover {
+      background: rgba(255, 255, 255, 0.08);
       color: #ffffff;
+    }
+
+    .td-nav-links a.active {
+      background: rgba(59, 130, 246, 0.22);
+      color: #ffffff;
+      box-shadow: inset 0 -2px 0 #60a5fa;
     }
 
     .td-nav-user {
@@ -223,7 +229,7 @@
       border: 1px solid var(--border-color);
       border-radius: var(--radius-card);
       padding: 16px 18px;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
     }
 
     .form-label {
@@ -363,8 +369,8 @@
     }
 
     .table thead th {
-      background: #f8fafc;
-      color: #475569;
+      background: #f1f5f9;
+      color: #334155;
       font-size: 11.5px;
       font-weight: 600;
       text-transform: uppercase;
@@ -381,7 +387,7 @@
     }
 
     .table-hover > tbody > tr:hover > * {
-      --bs-table-bg-state: #f8fafc;
+      --bs-table-bg-state: #f5f8fc;
     }
 
     .badge {
@@ -471,8 +477,8 @@
 
     .td-footer {
       margin-top: auto;
-      background: #0f172a;
-      border-top: 1px solid #1e293b;
+      background: #111c32;
+      border-top: 1px solid #1e2d4a;
       color: #94a3b8;
       font-size: 12.5px;
       padding: 14px 0;
@@ -711,6 +717,59 @@
             el.remove();
           }
         }, 5000);
+      });
+
+      function setButtonLoading(button) {
+        if (!button || button.dataset.tdLoading === "1") return;
+        button.dataset.tdLoading = "1";
+        button.dataset.tdOrigHtml = button.innerHTML;
+        const hasText = (button.textContent || "").trim().length > 0;
+        button.disabled = true;
+        button.innerHTML = hasText
+          ? '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Đang xử lý...'
+          : '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+      }
+
+      function resetButtonLoading(button) {
+        if (!button || button.dataset.tdLoading !== "1") return;
+        button.disabled = false;
+        if (button.dataset.tdOrigHtml !== undefined) {
+          button.innerHTML = button.dataset.tdOrigHtml;
+        }
+        delete button.dataset.tdLoading;
+      }
+
+      document.addEventListener("submit", function (event) {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+        if ((form.method || "").toLowerCase() !== "post") return;
+        if (form.hasAttribute("hx-post") || form.hasAttribute("hx-get")) return;
+        const submitBtn = event.submitter || form.querySelector('button[type="submit"]');
+        setButtonLoading(submitBtn);
+      });
+
+      document.addEventListener("htmx:beforeRequest", function (event) {
+        const el = event.detail && event.detail.elt;
+        if (!el || !(el instanceof HTMLFormElement) || !el.hasAttribute("hx-post")) return;
+        const submitBtn = el.querySelector('button[type="submit"]');
+        if (submitBtn) {
+          el._tdLoadingBtn = submitBtn;
+          setButtonLoading(submitBtn);
+        }
+      });
+
+      ["htmx:afterRequest", "htmx:responseError", "htmx:sendError"].forEach(function (evtName) {
+        document.addEventListener(evtName, function (event) {
+          const el = event.detail && event.detail.elt;
+          if (el && el._tdLoadingBtn) {
+            resetButtonLoading(el._tdLoadingBtn);
+            delete el._tdLoadingBtn;
+          }
+        });
+      });
+
+      window.addEventListener("pageshow", function () {
+        document.querySelectorAll('button[data-td-loading="1"]').forEach(resetButtonLoading);
       });
     })();
   </script>

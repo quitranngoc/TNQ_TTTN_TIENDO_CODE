@@ -8,6 +8,9 @@
         <th class="col-optional">Phòng ban</th>
         <th class="col-optional">Ưu tiên</th>
         <th>Trạng thái</th>
+        {% if is_staff_or_manager %}
+          <th class="col-optional">Người tạo</th>
+        {% endif %}
         <th class="col-optional">Phụ trách</th>
         <th>Chi tiết</th>
       </tr>
@@ -34,6 +37,15 @@
           <td>
             <span class="status-badge status-{{ ticket.status }}">{{ ticket.get_status_display }}</span>
           </td>
+          {% if is_staff_or_manager %}
+            <td class="col-optional">
+              {% if ticket.created_by %}
+                {{ ticket.created_by.get_full_name|default:ticket.created_by.username }}
+              {% else %}
+                <span class="text-muted">Ẩn danh</span>
+              {% endif %}
+            </td>
+          {% endif %}
           <td class="col-optional">
             {% if ticket.assignee %}
               {{ ticket.assignee.get_full_name|default:ticket.assignee.username }}
@@ -49,7 +61,7 @@
         </tr>
       {% empty %}
         <tr>
-          <td colspan="8" class="text-center text-muted py-4">
+          <td colspan="{% if is_staff_or_manager %}9{% else %}8{% endif %}" class="text-center text-muted py-4">
             Không tìm thấy Ticket phù hợp.
           </td>
         </tr>
@@ -69,8 +81,8 @@
         {% if page_obj.has_previous %}
           <li class="page-item">
             <a class="page-link"
-               href="?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
-               hx-get="{% url 'tickets:list' %}?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
+               href="?page={{ page_obj.previous_page_number }}&q={{ filters.q|urlencode }}&status={{ filters.status }}&category={{ filters.category }}&department={{ filters.department|urlencode }}&priority={{ filters.priority }}&creator={{ filters.creator }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
+               hx-get="{% url 'tickets:list' %}?page={{ page_obj.previous_page_number }}&q={{ filters.q|urlencode }}&status={{ filters.status }}&category={{ filters.category }}&department={{ filters.department|urlencode }}&priority={{ filters.priority }}&creator={{ filters.creator }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
                hx-target="#ticket-table"
                hx-push-url="true">Trước</a>
           </li>
@@ -83,8 +95,8 @@
         {% if page_obj.has_next %}
           <li class="page-item">
             <a class="page-link"
-               href="?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
-               hx-get="{% url 'tickets:list' %}?page={{ page_obj.next_page_number }}&q={{ filters.q }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
+               href="?page={{ page_obj.next_page_number }}&q={{ filters.q|urlencode }}&status={{ filters.status }}&category={{ filters.category }}&department={{ filters.department|urlencode }}&priority={{ filters.priority }}&creator={{ filters.creator }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
+               hx-get="{% url 'tickets:list' %}?page={{ page_obj.next_page_number }}&q={{ filters.q|urlencode }}&status={{ filters.status }}&category={{ filters.category }}&department={{ filters.department|urlencode }}&priority={{ filters.priority }}&creator={{ filters.creator }}&assignee={{ filters.assignee }}&scope={{ filters.scope }}"
                hx-target="#ticket-table"
                hx-push-url="true">Sau</a>
           </li>
