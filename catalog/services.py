@@ -292,7 +292,10 @@ def create_export_job(created_by=None) -> ExportJob:
         status=ExportJob.STATUS_PENDING,
     )
     job_id_str = str(job.pk)
-    transaction.on_commit(lambda: export_tickets_excel.delay(job_id_str))
+    if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+        transaction.on_commit(lambda: export_tickets_excel(job_id_str))
+    else:
+        transaction.on_commit(lambda: export_tickets_excel.delay(job_id_str))
     return job
 
 
