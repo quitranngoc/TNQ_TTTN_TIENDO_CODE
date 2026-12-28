@@ -467,11 +467,32 @@ def notify_password_reset(
     return True
 
 
-@shared_task
-def remind_overdue_tickets() -> int:
-    """Tác vụ định kỳ (Celery Beat): nhắc nhở các Ticket quá hạn SLA."""
-    now = timezone.now()
-    active_tickets = Ticket.objects.select_related("assignee", "created_by").filter(
+def _get_active_admin_emails() -> list[str]:
+    admins = User.objects.filter(role=User.ROLE_ADMIN, is_active=True).exclude(email="")
+    recipients: list[str] = []
+    seen: set[str] = set()
+    for admin_user in admins:
+        email = admin_user.email.strip()
+        if email and email.lower() not in seen:
+            seen.add(email.lower())
+            recipients.append(email)
+    return recipients
+
+
+def _format_overdue_duration(now, deadline) -> str:
+    total_minutes = max(int((now - deadline).total_seconds() // 60), 1)
+    days, rem_minutes = divmod(total_minutes, 24 * 60)
+    hours, minutes = divmod(rem_minutes, 60)
+    if days:
+        return f"{days} ngày {hours} giờ" if hours else f"{days} ngày"
+    if hours:
+        return f"{hours} giờ {minutes} phút" if minutes else f"{hours} giờ"
+    return f"{minutes} phút"
+
+
+def _get_overdue_active_tickets(now=None, *, only_unnotified: bool = False):
+    now = now or timezone.now()
+    qs = Ticket.objects.select_related("assignee", "created_by", "category").filter(
         status__in=[
             Ticket.STATUS_OPEN,
             Ticket.STATUS_IN_PROGRESS,
@@ -479,38 +500,260 @@ def remind_overdue_tickets() -> int:
         ],
         sla_hours__isnull=False,
     )
+    if only_unnotified:
+        qs = qs.filter(overdue_notified_at__isnull=True)
 
-    sent_count = 0
-    for ticket in active_tickets:
+    overdue_items = []
+    for ticket in qs:
         deadline = ticket.created_at + timedelta(hours=ticket.sla_hours)
-        if now <= deadline:
-            continue
+        if now > deadline:
+            overdue_items.append((ticket, deadline))
 
-        recipients = []
-        if ticket.assignee and ticket.assignee.email:
-            recipients.append(ticket.assignee.email)
-        elif ticket.created_by and ticket.created_by.email:
-            recipients.append(ticket.created_by.email)
+    overdue_items.sort(key=lambda item: item[1])
+    return overdue_items
 
-        if not recipients:
+
+@shared_task(autoretry_for=(OSError,), retry_backoff=True, max_retries=3)
+def check_overdue_tickets_realtime() -> dict:
+    """
+    Quét định kỳ (5–10 phút) các phiếu vừa vượt SLA (overdue_notified_at IS NULL) để cảnh báo ngay 1 lần:
+    - Đã phân công: báo ngay Nhân viên hỗ trợ phụ trách + Nhân viên tạo phiếu (chống trùng).
+    - Chưa phân công: báo ngay tất cả Quản lý đang hoạt động có email để phân công gấp.
+    """
+    now = timezone.now()
+    overdue_items = _get_overdue_active_tickets(now=now, only_unnotified=True)
+    if not overdue_items:
+        return {"checked": 0, "notified_tickets": 0, "emails_sent": 0}
+
+    admin_emails = _get_active_admin_emails()
+    notified_tickets = 0
+    emails_sent = 0
+
+    for ticket, deadline in overdue_items:
+        claimed = Ticket.objects.filter(
+            pk=ticket.pk,
+            overdue_notified_at__isnull=True,
+        ).update(overdue_notified_at=now)
+        if not claimed:
             continue
 
         ticket_link = _ticket_url(ticket.pk)
-        send_mail(
-            subject=f"[TicketDesk] Nhắc nhở Ticket #{ticket.short_code} quá hạn SLA",
-            message=(
-                f'Ticket #{ticket.short_code} - "{ticket.title}" (UUID: {ticket.pk}) '
-                f"đã vượt quá thời hạn SLA ({ticket.sla_hours} giờ) và hiện vẫn ở trạng thái "
-                f"{ticket.get_status_display()}.\n\n"
-                f"Xem và xử lý phiếu tại: {ticket_link}\n\n"
-                f"{EMAIL_SIGNATURE}"
-            ),
-            from_email=None,
-            recipient_list=recipients,
-        )
-        sent_count += 1
+        overdue_text = _format_overdue_duration(now, deadline)
+        sent_for_ticket = 0
 
-    return sent_count
+        try:
+            if ticket.assignee is not None:
+                assignee_name = _format_user_name(ticket.assignee)
+                creator_name = _format_user_name(ticket.created_by)
+                sent_emails: set[str] = set()
+
+                assignee_email = (ticket.assignee.email or "").strip()
+                if assignee_email:
+                    send_mail(
+                        subject=f"[TicketDesk] Cảnh báo khẩn: Phiếu #{ticket.short_code} vừa quá hạn SLA",
+                        message=(
+                            f"Xin chào {assignee_name},\n\n"
+                            f'Phiếu yêu cầu #{ticket.short_code} - "{ticket.title}" do bạn phụ trách đã vượt quá thời hạn SLA.\n'
+                            f"- Mã phiếu đầy đủ (UUID): {ticket.pk}\n"
+                            f"- Người gửi: {creator_name}\n"
+                            f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n"
+                            f"- Trạng thái hiện tại: {ticket.get_status_display()}\n"
+                            f"- Hạn SLA: {ticket.sla_hours} giờ (đã quá hạn {overdue_text})\n\n"
+                            f"Vui lòng ưu tiên kiểm tra và xử lý gấp tại: {ticket_link}\n\n"
+                            f"{EMAIL_SIGNATURE}"
+                        ),
+                        from_email=None,
+                        recipient_list=[assignee_email],
+                    )
+                    sent_emails.add(assignee_email.lower())
+                    sent_for_ticket += 1
+
+                creator_email = (ticket.created_by.email or "").strip() if ticket.created_by else ""
+                if (
+                    creator_email
+                    and not _is_same_user(ticket.created_by_id, ticket.assignee_id)
+                    and creator_email.lower() not in sent_emails
+                ):
+                    send_mail(
+                        subject=f"[TicketDesk] Thông báo: Phiếu #{ticket.short_code} đã quá hạn SLA",
+                        message=(
+                            f"Xin chào {creator_name},\n\n"
+                            f'Phiếu yêu cầu #{ticket.short_code} - "{ticket.title}" của bạn đã vượt thời hạn cam kết SLA ({ticket.sla_hours} giờ, quá hạn {overdue_text}).\n'
+                            f"- Mã phiếu đầy đủ (UUID): {ticket.pk}\n"
+                            f"- Nhân viên phụ trách: {assignee_name}\n"
+                            f"- Trạng thái hiện tại: {ticket.get_status_display()}\n\n"
+                            "Hệ thống đã gửi cảnh báo ưu tiên đến nhân viên phụ trách để đẩy nhanh tiến độ xử lý.\n"
+                            f"Theo dõi phiếu tại: {ticket_link}\n\n"
+                            f"{EMAIL_SIGNATURE}"
+                        ),
+                        from_email=None,
+                        recipient_list=[creator_email],
+                    )
+                    sent_for_ticket += 1
+            else:
+                if admin_emails:
+                    creator_name = _format_user_name(ticket.created_by)
+                    send_mail(
+                        subject=f"[TicketDesk] Khẩn cấp: Phiếu chưa phân công #{ticket.short_code} đã quá hạn SLA",
+                        message=(
+                            "Xin chào Quản lý,\n\n"
+                            f'Phiếu yêu cầu #{ticket.short_code} - "{ticket.title}" hiện CHƯA ĐƯỢC PHÂN CÔNG và đã vượt quá thời hạn SLA.\n'
+                            f"- Mã phiếu đầy đủ (UUID): {ticket.pk}\n"
+                            f"- Người gửi: {creator_name}\n"
+                            f"- Phòng ban: {ticket.department or 'Chưa cập nhật'}\n"
+                            f"- Mức độ ưu tiên: {ticket.get_priority_display()}\n"
+                            f"- Hạn SLA: {ticket.sla_hours} giờ (đã quá hạn {overdue_text})\n\n"
+                            f"Vui lòng vào phân công nhân viên hỗ trợ gấp tại: {ticket_link}\n\n"
+                            f"{EMAIL_SIGNATURE}"
+                        ),
+                        from_email=None,
+                        recipient_list=admin_emails,
+                    )
+                    sent_for_ticket += 1
+        except Exception:
+            Ticket.objects.filter(pk=ticket.pk).update(overdue_notified_at=None)
+            raise
+
+        if sent_for_ticket:
+            notified_tickets += 1
+            emails_sent += sent_for_ticket
+
+    return {
+        "checked": len(overdue_items),
+        "notified_tickets": notified_tickets,
+        "emails_sent": emails_sent,
+    }
+
+
+@shared_task(autoretry_for=(OSError,), retry_backoff=True, max_retries=3)
+def send_daily_overdue_digest() -> dict:
+    """
+    Tác vụ tổng hợp lúc 08:00 sáng hằng ngày (Phương án A):
+    - Gửi đúng 1 email tổng hợp toàn bộ phiếu đang quá hạn SLA tới các Quản lý (admin).
+    - Gửi 1 email tổng hợp riêng cho mỗi Nhân viên hỗ trợ (support) đang phụ trách >= 1 phiếu quá hạn.
+    """
+    now = timezone.now()
+    overdue_items = _get_overdue_active_tickets(now=now, only_unnotified=False)
+    if not overdue_items:
+        return {
+            "overdue_tickets": 0,
+            "admin_emails_sent": 0,
+            "support_emails_sent": 0,
+            "emails_sent": 0,
+        }
+
+    unassigned = [(t, dl) for t, dl in overdue_items if t.assignee_id is None]
+    assigned = [(t, dl) for t, dl in overdue_items if t.assignee_id is not None]
+    admin_emails = _get_active_admin_emails()
+    admin_email_set = {e.lower() for e in admin_emails}
+    tickets_list_link = _build_site_url(reverse("tickets:list"))
+
+    admin_emails_sent = 0
+    if admin_emails:
+        lines = [
+            "Xin chào Quản lý,",
+            "",
+            f"Báo cáo tổng hợp lúc 08:00: Hệ thống hiện có {len(overdue_items)} phiếu yêu cầu đang quá hạn SLA "
+            f"(Chưa phân công: {len(unassigned)} | Đã phân công: {len(assigned)}).",
+            "",
+        ]
+        if unassigned:
+            lines.append(f"=== 1. PHIẾU CHƯA PHÂN CÔNG ({len(unassigned)}) ===")
+            for idx, (ticket, deadline) in enumerate(unassigned, start=1):
+                overdue_text = _format_overdue_duration(now, deadline)
+                lines.append(
+                    f'{idx}. #{ticket.short_code} [{ticket.get_priority_display()}] "{ticket.title}" '
+                    f"- Người gửi: {_format_user_name(ticket.created_by)} "
+                    f"- Quá hạn: {overdue_text}"
+                )
+                lines.append(f"   Link: {_ticket_url(ticket.pk)}")
+            lines.append("")
+
+        if assigned:
+            lines.append(f"=== 2. PHIẾU ĐÃ PHÂN CÔNG CHƯA HOÀN TẤT ({len(assigned)}) ===")
+            for idx, (ticket, deadline) in enumerate(assigned, start=1):
+                overdue_text = _format_overdue_duration(now, deadline)
+                lines.append(
+                    f'{idx}. #{ticket.short_code} [{ticket.get_priority_display()}] "{ticket.title}" '
+                    f"- Phụ trách: {_format_user_name(ticket.assignee)} "
+                    f"- Trạng thái: {ticket.get_status_display()} "
+                    f"- Quá hạn: {overdue_text}"
+                )
+                lines.append(f"   Link: {_ticket_url(ticket.pk)}")
+            lines.append("")
+
+        lines.append(f"Xem danh sách toàn bộ phiếu tại: {tickets_list_link}")
+        lines.append("")
+        lines.append(EMAIL_SIGNATURE)
+
+        send_mail(
+            subject=f"[TicketDesk] Báo cáo tổng hợp 08:00: {len(overdue_items)} phiếu đang quá hạn SLA",
+            message="\n".join(lines),
+            from_email=None,
+            recipient_list=admin_emails,
+        )
+        admin_emails_sent = 1
+
+    by_support: dict[str, tuple[User, list[tuple[Ticket, object]]]] = {}
+    for ticket, deadline in assigned:
+        assignee = ticket.assignee
+        if (
+            not assignee
+            or not assignee.is_active
+            or assignee.role != User.ROLE_SUPPORT
+            or not (assignee.email or "").strip()
+        ):
+            continue
+        email_lower = assignee.email.strip().lower()
+        if email_lower in admin_email_set:
+            continue
+        if email_lower not in by_support:
+            by_support[email_lower] = (assignee, [])
+        by_support[email_lower][1].append((ticket, deadline))
+
+    support_emails_sent = 0
+    for assignee, items in by_support.values():
+        assignee_name = _format_user_name(assignee)
+        lines = [
+            f"Xin chào {assignee_name},",
+            "",
+            f"Tổng hợp lúc 08:00: Bạn hiện có {len(items)} phiếu phụ trách đang quá hạn SLA cần ưu tiên xử lý:",
+            "",
+        ]
+        for idx, (ticket, deadline) in enumerate(items, start=1):
+            overdue_text = _format_overdue_duration(now, deadline)
+            lines.append(
+                f'{idx}. #{ticket.short_code} [{ticket.get_priority_display()}] "{ticket.title}" '
+                f"- Người gửi: {_format_user_name(ticket.created_by)} "
+                f"- Trạng thái: {ticket.get_status_display()} "
+                f"- Quá hạn: {overdue_text}"
+            )
+            lines.append(f"   Link: {_ticket_url(ticket.pk)}")
+        lines.append("")
+        lines.append(f"Xem danh sách phiếu của bạn tại: {tickets_list_link}?scope=assigned")
+        lines.append("")
+        lines.append(EMAIL_SIGNATURE)
+
+        send_mail(
+            subject=f"[TicketDesk] Nhắc việc 08:00: Bạn có {len(items)} phiếu đang quá hạn SLA",
+            message="\n".join(lines),
+            from_email=None,
+            recipient_list=[assignee.email.strip()],
+        )
+        support_emails_sent += 1
+
+    return {
+        "overdue_tickets": len(overdue_items),
+        "admin_emails_sent": admin_emails_sent,
+        "support_emails_sent": support_emails_sent,
+        "emails_sent": admin_emails_sent + support_emails_sent,
+    }
+
+
+@shared_task
+def remind_overdue_tickets() -> int:
+    """Alias tương thích ngược gọi tác vụ tổng hợp phiếu quá hạn SLA lúc 08:00."""
+    return send_daily_overdue_digest()["emails_sent"]
 
 
 @shared_task(autoretry_for=(OSError,), retry_backoff=True, max_retries=3)

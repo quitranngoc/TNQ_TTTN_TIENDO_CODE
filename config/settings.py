@@ -192,11 +192,17 @@ EMAIL_ASYNC_THREAD = os.environ.get(
 ).lower() in ("true", "1", "yes")
 
 CELERY_BEAT_SCHEDULE = {
-    "nhac-ticket-qua-han": {
-        "task": "catalog.tasks.remind_overdue_tickets",
+    "canh-bao-ticket-qua-han-tuc-thoi": {
+        "task": "catalog.tasks.check_overdue_tickets_realtime",
+        "schedule": crontab(minute="*/5"),
+    },
+    "tong-hop-ticket-qua-han-08h": {
+        "task": "catalog.tasks.send_daily_overdue_digest",
         "schedule": crontab(hour=8, minute=0),
     },
 }
+
+CRON_SECRET_TOKEN = os.environ.get("CRON_SECRET_TOKEN", "").strip()
 
 
 SITE_URL = os.environ.get("SITE_URL", "http://localhost:8001").rstrip("/")

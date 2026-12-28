@@ -9,6 +9,7 @@ from rest_framework_simplejwt.views import (
 from .views import (
     AssigneeListView,
     CategoryViewSet,
+    CronOverdueAlertsView,
     DashboardStatisticsView,
     DashboardTicketListView,
     LoginView,
@@ -62,6 +63,11 @@ urlpatterns = [
         "exports/<uuid:job_id>/download/",
         TicketExportDownloadView.as_view(),
         name="ticket-export-download",
+    ),
+    path(
+        "cron/overdue-alerts/",
+        CronOverdueAlertsView.as_view(),
+        name="cron-overdue-alerts",
     ),
     path("", include(router.urls)),
 ]

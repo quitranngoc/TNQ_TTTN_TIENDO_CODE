@@ -282,6 +282,11 @@ class Ticket(models.Model):
         default=True,
         verbose_name="Đang hoạt động",
     )
+    overdue_notified_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Thời điểm đã gửi cảnh báo quá hạn SLA",
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name="Thời gian tiếp nhận",
@@ -324,6 +329,18 @@ class Ticket(models.Model):
         if not deadline:
             return False
         return timezone.now() > deadline
+
+    def save(self, *args, **kwargs):
+        if (
+            self.overdue_notified_at is not None
+            and self.sla_deadline is not None
+            and timezone.now() <= self.sla_deadline
+        ):
+            self.overdue_notified_at = None
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None and "overdue_notified_at" not in update_fields:
+                kwargs["update_fields"] = [*update_fields, "overdue_notified_at"]
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"[{self.get_priority_display()}] {self.title}"

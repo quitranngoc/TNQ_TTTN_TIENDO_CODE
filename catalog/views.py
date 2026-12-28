@@ -1,6 +1,8 @@
+import hmac
 import time
 import uuid
 
+from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
 from django.db import connection
 from django.db.models import CharField, Q
@@ -50,6 +52,7 @@ from .services import (
     schedule_attachment_notification,
     schedule_status_notification,
 )
+from .tasks import check_overdue_tickets_realtime, send_daily_overdue_digest
 
 User = get_user_model()
 
@@ -626,6 +629,65 @@ class TicketExportDownloadView(views.APIView):
             filename=f"tickets_report_{job.pk}.xlsx",
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
+
+
+class CronOverdueAlertsView(views.APIView):
+    """
+    Endpoint nội bộ cho Cron Job bên ngoài (cron-job.org trên Render Free) kích hoạt quét quá hạn SLA.
+    Bảo vệ bằng CRON_SECRET_TOKEN qua header X-Cron-Token hoặc query ?token=...
+    - mode=realtime (mặc định): quét các phiếu vừa quá hạn chưa báo -> gửi ngay 1 lần.
+    - mode=daily: gửi 1 email tổng hợp đầu ngày cho Quản lý + từng NV hỗ trợ có phiếu quá hạn.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def _run(self, request):
+        expected_token = getattr(settings, "CRON_SECRET_TOKEN", "").strip()
+        if not expected_token:
+            return Response(
+                {
+                    "success": False,
+                    "message": "CRON_SECRET_TOKEN chưa được cấu hình trên máy chủ.",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        provided_token = (
+            request.headers.get("X-Cron-Token") or request.query_params.get("token") or ""
+        ).strip()
+        if not provided_token or not hmac.compare_digest(provided_token, expected_token):
+            return Response(
+                {"success": False, "message": "Token xác thực Cron không hợp lệ."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        mode = (request.query_params.get("mode") or "realtime").strip().lower()
+        if mode == "realtime":
+            summary = check_overdue_tickets_realtime()
+        elif mode == "daily":
+            summary = send_daily_overdue_digest()
+        else:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Tham số mode không hợp lệ. Chỉ hỗ trợ 'realtime' hoặc 'daily'.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {"success": True, "mode": mode, "summary": summary},
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(exclude=True)
+    def get(self, request):
+        return self._run(request)
+
+    @extend_schema(exclude=True)
+    def post(self, request):
+        return self._run(request)
 
 
 def healthz(request):

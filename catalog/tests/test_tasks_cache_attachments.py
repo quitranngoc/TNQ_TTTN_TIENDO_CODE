@@ -19,8 +19,10 @@ from catalog.services import (
     invalidate_ticket_statistics,
 )
 from catalog.tasks import (
+    check_overdue_tickets_realtime,
     notify_status_changed,
     remind_overdue_tickets,
+    send_daily_overdue_digest,
 )
 
 from .factories import TicketFactory, UserFactory
@@ -99,8 +101,156 @@ def test_remind_overdue_tickets_emails_only_overdue_active_tickets():
 
     assert sent_count == 1
     assert len(mail.outbox) == 1
-    assert f"#{overdue_ticket.short_code}" in mail.outbox[0].subject
+    assert f"#{overdue_ticket.short_code}" in mail.outbox[0].body
+    assert f"#{closed_overdue.short_code}" not in mail.outbox[0].body
     assert mail.outbox[0].to == ["support@ticketdesk.local"]
+
+
+def test_realtime_overdue_alert_routes_assigned_and_unassigned_once_and_resets_on_sla_extend():
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin_sla@ticketdesk.local")
+    support = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="sup_sla@ticketdesk.local")
+    emp_a = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="emp_a@ticketdesk.local")
+    emp_b = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="emp_b@ticketdesk.local")
+
+    assigned_overdue = TicketFactory(
+        title="Lỗi VPN đã giao quá hạn",
+        status=Ticket.STATUS_IN_PROGRESS,
+        sla_hours=2,
+        created_by=emp_a,
+        assignee=support,
+    )
+    unassigned_overdue = TicketFactory(
+        title="Lỗi mạng chưa phân công quá hạn",
+        status=Ticket.STATUS_OPEN,
+        sla_hours=2,
+        created_by=emp_b,
+        assignee=None,
+    )
+    Ticket.objects.filter(pk__in=[assigned_overdue.pk, unassigned_overdue.pk]).update(
+        created_at=timezone.now() - timedelta(hours=5)
+    )
+
+    res1 = check_overdue_tickets_realtime()
+    assert res1["notified_tickets"] == 2
+    assert res1["emails_sent"] == 3
+    by_to = {m.to[0]: m for m in mail.outbox}
+    assert set(by_to.keys()) == {
+        "sup_sla@ticketdesk.local",
+        "emp_a@ticketdesk.local",
+        "admin_sla@ticketdesk.local",
+    }
+    assert f"#{assigned_overdue.short_code}" in by_to["sup_sla@ticketdesk.local"].subject
+    assert f"#{assigned_overdue.short_code}" in by_to["emp_a@ticketdesk.local"].subject
+    assert f"#{unassigned_overdue.short_code}" in by_to["admin_sla@ticketdesk.local"].subject
+    assert "emp_b@ticketdesk.local" not in by_to
+
+    mail.outbox.clear()
+    res2 = check_overdue_tickets_realtime()
+    assert res2 == {"checked": 0, "notified_tickets": 0, "emails_sent": 0}
+    assert len(mail.outbox) == 0
+
+    assigned_overdue.refresh_from_db()
+    assert assigned_overdue.overdue_notified_at is not None
+    assigned_overdue.sla_hours = 24
+    assigned_overdue.save(update_fields=["sla_hours"])
+    assigned_overdue.refresh_from_db()
+    assert assigned_overdue.overdue_notified_at is None
+    assert admin_user.is_active is True
+
+
+def test_daily_overdue_digest_sends_one_admin_summary_and_one_per_support():
+    admin_1 = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin1@ticketdesk.local")
+    admin_2 = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin2@ticketdesk.local")
+    sup_1 = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="sup1@ticketdesk.local")
+    sup_2 = UserFactory(role=CatalogUser.ROLE_SUPPORT, email="sup2@ticketdesk.local")
+
+    t_unassigned = TicketFactory(
+        title="Phiếu chưa gán quá hạn",
+        status=Ticket.STATUS_OPEN,
+        sla_hours=2,
+        assignee=None,
+    )
+    t_sup1_a = TicketFactory(
+        title="Phiếu 1 của Sup1",
+        status=Ticket.STATUS_IN_PROGRESS,
+        sla_hours=2,
+        assignee=sup_1,
+    )
+    t_sup1_b = TicketFactory(
+        title="Phiếu 2 của Sup1",
+        status=Ticket.STATUS_PENDING,
+        sla_hours=2,
+        assignee=sup_1,
+    )
+    t_sup2 = TicketFactory(
+        title="Phiếu của Sup2",
+        status=Ticket.STATUS_IN_PROGRESS,
+        sla_hours=2,
+        assignee=sup_2,
+    )
+    Ticket.objects.filter(pk__in=[t_unassigned.pk, t_sup1_a.pk, t_sup1_b.pk, t_sup2.pk]).update(
+        created_at=timezone.now() - timedelta(hours=6)
+    )
+
+    summary = send_daily_overdue_digest()
+    assert summary == {
+        "overdue_tickets": 4,
+        "admin_emails_sent": 1,
+        "support_emails_sent": 2,
+        "emails_sent": 3,
+    }
+    assert len(mail.outbox) == 3
+
+    admin_mail = next(m for m in mail.outbox if admin_1.email in m.to)
+    assert set(admin_mail.to) == {admin_1.email, admin_2.email}
+    assert "4 phiếu đang quá hạn SLA" in admin_mail.subject
+    for tk in (t_unassigned, t_sup1_a, t_sup1_b, t_sup2):
+        assert f"#{tk.short_code}" in admin_mail.body
+
+    sup1_mail = next(m for m in mail.outbox if m.to == [sup_1.email])
+    assert "2 phiếu đang quá hạn SLA" in sup1_mail.subject
+    assert f"#{t_sup1_a.short_code}" in sup1_mail.body
+    assert f"#{t_sup1_b.short_code}" in sup1_mail.body
+    assert f"#{t_sup2.short_code}" not in sup1_mail.body
+
+    sup2_mail = next(m for m in mail.outbox if m.to == [sup_2.email])
+    assert "1 phiếu đang quá hạn SLA" in sup2_mail.subject
+    assert f"#{t_sup2.short_code}" in sup2_mail.body
+
+
+def test_cron_overdue_alerts_endpoint_token_security_and_modes(api, settings):
+    settings.CRON_SECRET_TOKEN = ""
+    assert (
+        api.get("/api/v1/cron/overdue-alerts/?mode=realtime").status_code
+        == status.HTTP_503_SERVICE_UNAVAILABLE
+    )
+
+    settings.CRON_SECRET_TOKEN = "super-secret-cron-2026"
+    assert (
+        api.get("/api/v1/cron/overdue-alerts/?mode=realtime").status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+    assert (
+        api.get("/api/v1/cron/overdue-alerts/?mode=realtime&token=wrong").status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+
+    resp_bad_mode = api.get(
+        "/api/v1/cron/overdue-alerts/?mode=invalid",
+        HTTP_X_CRON_TOKEN="super-secret-cron-2026",
+    )
+    assert resp_bad_mode.status_code == status.HTTP_400_BAD_REQUEST
+
+    resp_rt = api.get(
+        "/api/v1/cron/overdue-alerts/?mode=realtime",
+        HTTP_X_CRON_TOKEN="super-secret-cron-2026",
+    )
+    assert resp_rt.status_code == status.HTTP_200_OK
+    assert resp_rt.data["mode"] == "realtime"
+
+    resp_daily = api.post("/api/v1/cron/overdue-alerts/?mode=daily&token=super-secret-cron-2026")
+    assert resp_daily.status_code == status.HTTP_200_OK
+    assert resp_daily.data["mode"] == "daily"
 
 
 def test_background_excel_export_api_generates_valid_xlsx(api, django_capture_on_commit_callbacks):
