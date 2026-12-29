@@ -49,6 +49,12 @@ class UserAdminChangeForm(forms.ModelForm):
         model = User
         fields = ("username", "email", "first_name", "last_name", "role", "is_active")
 
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip()
+        if email and User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Email này đã được sử dụng bởi tài khoản khác.")
+        return email
+
 
 class UserAdminCreationForm(forms.ModelForm):
     password = forms.CharField(label="Mật khẩu", widget=forms.PasswordInput)
@@ -56,6 +62,12 @@ class UserAdminCreationForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ("username", "email", "first_name", "last_name", "role", "is_active")
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip()
+        if email and User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("Email này đã được sử dụng bởi tài khoản khác.")
+        return email
 
     def save(self, commit=True):
         user = super().save(commit=False)

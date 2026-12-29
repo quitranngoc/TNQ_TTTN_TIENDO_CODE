@@ -1005,6 +1005,20 @@ def user_update_role_view(request, user_id):
         messages.error(request, "Vai trò không hợp lệ.")
         return redirect("users-list")
 
+    if get_user_role(target_user) == CatalogUser.ROLE_ADMIN and (
+        new_role != CatalogUser.ROLE_ADMIN or not new_active
+    ):
+        other_active_admins = (
+            User.objects.filter(is_active=True, role=CatalogUser.ROLE_ADMIN)
+            .exclude(pk=target_user.pk)
+            .exists()
+        )
+        if not other_active_admins:
+            messages.error(
+                request, "Không thể hạ quyền hoặc khóa tài khoản Quản lý hoạt động duy nhất."
+            )
+            return redirect("users-list")
+
     target_user.role = new_role
     target_user.is_active = new_active
     target_user.save(update_fields=["role", "is_active"])

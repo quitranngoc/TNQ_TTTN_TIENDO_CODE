@@ -1006,3 +1006,151 @@ def test_login_next_redirect_safety_and_footer_company_info(client):
     )
     assert resp_evil.status_code == 302
     assert resp_evil["Location"] == "/tickets/"
+
+
+def test_unique_email_enforced_on_create_edit_profile_and_allows_blank(client):
+    admin_user = UserFactory(role=CatalogUser.ROLE_ADMIN, email="admin_u@ticketdesk.local")
+    emp_a = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="emp_a@ticketdesk.local")
+    emp_b = UserFactory(role=CatalogUser.ROLE_EMPLOYEE, email="emp_b@ticketdesk.local")
+
+    client.force_login(admin_user)
+    dup_create = client.post(
+        "/users/create/",
+        {
+            "username": "new_dup_email_user",
+            "last_name": "Nguyễn",
+            "first_name": "An",
+            "email": emp_a.email.upper(),
+            "role": CatalogUser.ROLE_EMPLOYEE,
+            "password": "",
+        },
+        follow=True,
+    )
+    assert dup_create.status_code == 200
+    assert "Email này đã được sử dụng" in dup_create.content.decode("utf-8")
+    assert not get_user_model().objects.filter(username="new_dup_email_user").exists()
+
+    for blank_uname in ("blank_email_1", "blank_email_2"):
+        ok_blank = client.post(
+            "/users/create/",
+            {
+                "username": blank_uname,
+                "email": "",
+                "role": CatalogUser.ROLE_EMPLOYEE,
+                "password": "",
+            },
+        )
+        assert ok_blank.status_code == 302
+        assert get_user_model().objects.filter(username=blank_uname).exists()
+
+    dup_edit = client.post(
+        f"/users/{emp_b.pk}/edit/",
+        {
+            "username": emp_b.username,
+            "last_name": emp_b.last_name,
+            "first_name": emp_b.first_name,
+            "email": emp_a.email.upper(),
+            "role": CatalogUser.ROLE_EMPLOYEE,
+            "is_active": "on",
+        },
+    )
+    assert dup_edit.status_code == 200
+    assert "Email này đã được sử dụng" in dup_edit.content.decode("utf-8")
+    emp_b.refresh_from_db()
+    assert emp_b.email == "emp_b@ticketdesk.local"
+
+    client.force_login(emp_b)
+    dup_prof = client.post(
+        "/profile/",
+        {
+            "action": "update_profile",
+            "last_name": "Trần",
+            "first_name": "Bình",
+            "email": emp_a.email,
+        },
+    )
+    assert dup_prof.status_code == 200
+    assert "Email này đã được sử dụng" in dup_prof.content.decode("utf-8")
+    emp_b.refresh_from_db()
+    assert emp_b.email == "emp_b@ticketdesk.local"
+
+    ok_prof = client.post(
+        "/profile/",
+        {
+            "action": "update_profile",
+            "last_name": "Trần",
+            "first_name": "Bình",
+            "email": "emp_b_new@ticketdesk.local",
+        },
+    )
+    assert ok_prof.status_code == 302
+    emp_b.refresh_from_db()
+    assert emp_b.email == "emp_b_new@ticketdesk.local"
+
+
+def test_web_case_insensitive_username_category_and_last_admin_quick_update_guard(client):
+    admin_user = UserFactory(
+        username="boss_main",
+        email="boss_main@ticketdesk.local",
+        role=CatalogUser.ROLE_ADMIN,
+        is_active=True,
+    )
+    CategoryFactory(name="Máy in & Văn phòng")
+    client.force_login(admin_user)
+
+    dup_uname = client.post(
+        "/users/create/",
+        {
+            "username": "BOSS_MAIN",
+            "email": "boss2@ticketdesk.local",
+            "role": CatalogUser.ROLE_EMPLOYEE,
+            "password": "",
+        },
+        follow=True,
+    )
+    assert dup_uname.status_code == 200
+    assert "Tên đăng nhập đã tồn tại" in dup_uname.content.decode("utf-8")
+
+    dup_cat = client.post(
+        "/categories/",
+        {"name": "  máy in & văn phòng ", "description": "", "is_active": "on"},
+    )
+    assert dup_cat.status_code == 200
+    assert "Tên danh mục này đã tồn tại" in dup_cat.content.decode("utf-8")
+
+    inactive_admin = UserFactory(
+        username="boss_locked",
+        role=CatalogUser.ROLE_ADMIN,
+        is_active=False,
+    )
+    client.force_login(admin_user)
+    ok_demote_inactive = client.post(
+        f"/users/{inactive_admin.pk}/update/",
+        {"role": CatalogUser.ROLE_EMPLOYEE},
+    )
+    assert ok_demote_inactive.status_code == 302
+    inactive_admin.refresh_from_db()
+    assert inactive_admin.role == CatalogUser.ROLE_EMPLOYEE
+
+    second_admin = UserFactory(username="boss_second", role=CatalogUser.ROLE_ADMIN, is_active=True)
+    client.force_login(second_admin)
+    assert (
+        client.post(
+            f"/users/{admin_user.pk}/update/",
+            {"role": CatalogUser.ROLE_SUPPORT, "is_active": "on"},
+        ).status_code
+        == 302
+    )
+    admin_user.refresh_from_db()
+    assert admin_user.role == CatalogUser.ROLE_SUPPORT
+
+    # Now second_admin is the ONLY active admin; another request cannot lock/demote them
+    blocked_self = client.post(
+        f"/users/{second_admin.pk}/update/",
+        {"role": CatalogUser.ROLE_SUPPORT},
+        follow=True,
+    )
+    assert "không thể tự hạ quyền" in blocked_self.content.decode("utf-8").lower()
+    second_admin.refresh_from_db()
+    assert second_admin.role == CatalogUser.ROLE_ADMIN
+    assert second_admin.is_active is True

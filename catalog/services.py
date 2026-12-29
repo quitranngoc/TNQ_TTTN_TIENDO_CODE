@@ -238,6 +238,8 @@ def assign_ticket(ticket_id, assignee, actor=None, *, notify: bool = True):
         raise TicketClosedError("Không thể phân công Ticket đã đóng.")
 
     if assignee is not None:
+        if not assignee.is_active:
+            raise InvalidAssigneeError("Không thể phân công Ticket cho tài khoản đã bị khóa.")
         assignee_role = get_user_role(assignee)
         if assignee_role not in [User.ROLE_SUPPORT, User.ROLE_ADMIN]:
             raise InvalidAssigneeError(

@@ -132,3 +132,11 @@ def test_get_ticket_list_filters_by_processed_status_and_assignee():
         in_progress_assigned,
         resolved_assigned,
     }
+
+
+def test_assign_ticket_rejects_inactive_support_user():
+    locked_support = UserFactory(role=CatalogUser.ROLE_SUPPORT, is_active=False)
+    ticket = TicketFactory(status=Ticket.STATUS_OPEN, assignee=None)
+
+    with pytest.raises(InvalidAssigneeError):
+        assign_ticket(ticket.pk, locked_support)

@@ -17,6 +17,18 @@ def _validate_upload_size(uploaded_file):
     return uploaded_file
 
 
+def _validate_unique_email(email: str, *, exclude_pk=None) -> str:
+    cleaned = (email or "").strip()
+    if not cleaned:
+        return ""
+    qs = User.objects.filter(email__iexact=cleaned)
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    if qs.exists():
+        raise forms.ValidationError("Email này đã được sử dụng bởi tài khoản khác.")
+    return cleaned
+
+
 class AdminUserCreateForm(forms.Form):
     username = forms.CharField(
         max_length=150,
@@ -77,9 +89,12 @@ class AdminUserCreateForm(forms.Form):
         username = self.cleaned_data["username"].strip()
         if any(ch.isspace() for ch in username):
             raise forms.ValidationError("Tên đăng nhập không được chứa khoảng trắng.")
-        if User.objects.filter(username=username).exists():
+        if User.objects.filter(username__iexact=username).exists():
             raise forms.ValidationError("Tên đăng nhập đã tồn tại.")
         return username
+
+    def clean_email(self):
+        return _validate_unique_email(self.cleaned_data.get("email", ""))
 
     def save(self, generated_password: str | None = None):
         raw_password = (self.cleaned_data.get("password") or "").strip() or generated_password
@@ -128,9 +143,15 @@ class AdminUserEditForm(forms.ModelForm):
             raise forms.ValidationError("Tên đăng nhập không được để trống.")
         if any(ch.isspace() for ch in username):
             raise forms.ValidationError("Tên đăng nhập không được chứa khoảng trắng.")
-        if User.objects.filter(username=username).exclude(pk=self.instance.pk).exists():
+        if User.objects.filter(username__iexact=username).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError("Tên đăng nhập đã được sử dụng bởi tài khoản khác.")
         return username
+
+    def clean_email(self):
+        return _validate_unique_email(
+            self.cleaned_data.get("email", ""),
+            exclude_pk=self.instance.pk,
+        )
 
 
 class AdminResetPasswordForm(forms.Form):
@@ -322,6 +343,17 @@ class CategoryForm(forms.ModelForm):
             "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
         }
 
+    def clean_name(self):
+        name = (self.cleaned_data.get("name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Tên danh mục không được để trống.")
+        qs = Category.objects.filter(name__iexact=name)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError("Tên danh mục này đã tồn tại.")
+        return name
+
 
 class ProfileUpdateForm(forms.ModelForm):
     class Meta:
@@ -337,6 +369,12 @@ class ProfileUpdateForm(forms.ModelForm):
             "first_name": forms.TextInput(attrs={"class": "form-control"}),
             "email": forms.EmailInput(attrs={"class": "form-control"}),
         }
+
+    def clean_email(self):
+        return _validate_unique_email(
+            self.cleaned_data.get("email", ""),
+            exclude_pk=self.instance.pk,
+        )
 
 
 class StyledPasswordChangeForm(PasswordChangeForm):
