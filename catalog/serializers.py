@@ -67,6 +67,22 @@ class RegisterSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "username", "password", "email", "first_name", "last_name", "role"]
 
+    def validate_username(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned or any(ch.isspace() for ch in cleaned):
+            raise serializers.ValidationError(
+                "Tên đăng nhập không được để trống hoặc chứa khoảng trắng."
+            )
+        if User.objects.filter(username__iexact=cleaned).exists():
+            raise serializers.ValidationError("Tên đăng nhập đã tồn tại.")
+        return cleaned
+
+    def validate_email(self, value):
+        cleaned = (value or "").strip()
+        if cleaned and User.objects.filter(email__iexact=cleaned).exists():
+            raise serializers.ValidationError("Email này đã được sử dụng bởi tài khoản khác.")
+        return cleaned
+
     def create(self, validated_data):
         password = validated_data.pop("password")
         role = validated_data.pop("role", CatalogUser.ROLE_EMPLOYEE)
@@ -91,12 +107,28 @@ class CategorySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "category_id"]
 
+    def validate_name(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Tên danh mục không được để trống.")
+        qs = Category.objects.filter(name__iexact=cleaned)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("Tên danh mục này đã tồn tại.")
+        return cleaned
+
 
 class TicketSerializer(serializers.ModelSerializer):
     id = serializers.UUIDField(source="ticket_id", read_only=True)
     created_by_name = serializers.ReadOnlyField(source="created_by.username")
     assignee_name = serializers.ReadOnlyField(source="assignee.username")
 
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=Category.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+    )
     assignee = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.filter(is_active=True),
         required=False,

@@ -645,3 +645,54 @@ def test_api_strict_least_privilege_for_peer_support_close_and_employee_assigned
         ).status_code
         == 200
     )
+
+
+def test_api_hardened_constraints_register_category_and_inactive_category(api):
+    admin_user = UserFactory(
+        username="admin_hard",
+        email="admin_hard@ticketdesk.local",
+        role=CatalogUser.ROLE_ADMIN,
+    )
+    active_cat = CategoryFactory(name="Hạ tầng Server", is_active=True)
+    inactive_cat = CategoryFactory(name="Danh mục đã ngừng", is_active=False)
+
+    api.force_authenticate(admin_user)
+
+    dup_uname = api.post(
+        "/api/v1/auth/register/",
+        {"username": "ADMIN_HARD", "password": "Password123!", "email": "fresh@ticketdesk.local"},
+        format="json",
+    )
+    assert dup_uname.status_code == status.HTTP_400_BAD_REQUEST
+
+    dup_email = api.post(
+        "/api/v1/auth/register/",
+        {
+            "username": "brand_new_user",
+            "password": "Password123!",
+            "email": "ADMIN_HARD@ticketdesk.local",
+        },
+        format="json",
+    )
+    assert dup_email.status_code == status.HTTP_400_BAD_REQUEST
+
+    dup_cat = api.post(
+        "/api/v1/categories/",
+        {"name": "  hạ tầng server  ", "description": "Trùng tên khác hoa thường"},
+        format="json",
+    )
+    assert dup_cat.status_code == status.HTTP_400_BAD_REQUEST
+
+    bad_ticket = api.post(
+        "/api/v1/tickets/",
+        {"title": "Dùng danh mục đã tắt", "category": str(inactive_cat.pk)},
+        format="json",
+    )
+    assert bad_ticket.status_code == status.HTTP_400_BAD_REQUEST
+
+    ok_ticket = api.post(
+        "/api/v1/tickets/",
+        {"title": "Dùng danh mục đang mở", "category": str(active_cat.pk)},
+        format="json",
+    )
+    assert ok_ticket.status_code == status.HTTP_201_CREATED
